@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Areas to read - editor</title>
+<!--
+  A page-area editor: works from the file, with no server and no internet; nothing is uploaded.
+  It reads regions_data.js beside it (written by the program: window.PAGES, and window.PROJECT for the names),
+  shows each page picture with the areas the program will read, and lets them be moved, resized, deleted or drawn.
+  "Save" downloads regions_edited.json; the program picks it up from this folder or from the Downloads folder.
+  Nothing in this file is about one book: the names come from window.PROJECT.
+-->
+<script src="regions_data.js"></script>
+<style>
+  body { font-family: Arial, sans-serif; margin: 0; background: #f2f2f2; color: #222; }
+  #top { position: sticky; top: 0; z-index: 10; background: #fff; border-bottom: 1px solid #ccc; padding: 10px 14px;
+         display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button, select { font-size: 16px; padding: 8px 14px; border-radius: 6px; border: 1px solid #888; background: #fafafa;
+                   cursor: pointer; }
+  button:hover { background: #e8f0ff; }
+  button.main { background: #1a5fb4; color: #fff; border-color: #1a5fb4; }
+  button.on { background: #ffe9a8; border-color: #c90; }
+  #title { font-size: 18px; font-weight: bold; margin-right: 10px; }
+  #help { padding: 8px 14px; font-size: 14px; color: #444; }
+  #wrap { display: flex; gap: 14px; padding: 0 14px 14px; }
+  #list { width: 230px; max-height: calc(100vh - 150px); overflow: auto; background: #fff; border: 1px solid #ccc;
+          font-size: 14px; flex: none; }
+  #list div { padding: 6px 8px; cursor: pointer; border-bottom: 1px solid #eee; }
+  #list div.cur { background: #1a5fb4; color: #fff; }
+  #list div .tag { font-size: 12px; color: #a60; }
+  #list div.cur .tag { color: #ffd; }
+  #stage { position: relative; display: inline-block; user-select: none; border: 1px solid #999; background: #fff; }
+  #stage img { display: block; }
+  .box { position: absolute; border: 3px solid #e00; background: rgba(255, 0, 0, .10); cursor: move; }
+  .box::before { content: ''; position: absolute; inset: -11px; }  /* lets an edge be caught just outside the box */
+  .box.sel { border-color: #06c; background: rgba(0, 100, 255, .12); }
+  .box .h { position: absolute; width: 14px; height: 14px; background: #06c; border: 2px solid #fff; }
+  .box:not(.sel) .h { display: none; }
+  .h.nw { left: -9px; top: -9px; cursor: nwse-resize; } .h.ne { right: -9px; top: -9px; cursor: nesw-resize; }
+  .h.sw { left: -9px; bottom: -9px; cursor: nesw-resize; } .h.se { right: -9px; bottom: -9px; cursor: nwse-resize; }
+  .box .n { position: absolute; left: 2px; top: 2px; background: #e00; color: #fff; font-size: 13px; padding: 0 4px; }
+  .box.sel .n { background: #06c; }
+  #nonehere { position: absolute; inset: 0; background: rgba(120, 120, 120, .45); display: none; color: #fff;
+            font-size: 40px; font-weight: bold; align-items: center; justify-content: center; }
+  #status { font-size: 14px; color: #070; margin-left: 6px; }
+</style>
+</head>
+<body>
+<div id="top">
+  <span id="title"></span>
+  <button onclick="go(-1)">&larr; Previous page</button>
+  <select id="pick" onchange="show(+this.value)"></select>
+  <button onclick="go(1)">Next page &rarr;</button>
+  <span style="width:16px"></span>
+  <button id="drawBtn" onclick="toggleDraw()">Draw a new box</button>
+  <button onclick="delSel()">Delete the chosen box</button>
+  <button id="noBtn" onclick="toggleNo()">This page has none</button>
+  <button onclick="resetPage()">Put back the program's boxes</button>
+  <span style="width:16px"></span>
+  <button class="main" onclick="save()">Save (download regions_edited.json)</button>
+  <span id="status"></span>
+</div>
+<div id="help"></div>
+<div id="wrap">
+  <div id="list"></div>
+  <div><div id="stage"><img id="img"><div id="nonehere">NONE ON THIS PAGE</div></div></div>
+</div>
+<script>
+const P = window.PAGES || [];
+const PROJ = window.PROJECT || {name: 'the commentary', title: 'Areas to read'};
+const KEY = 'areas-editor:' + (PROJ.key || PROJ.title) + (PROJ.version ? ':' + PROJ.version : '');
+let cur = 0, sel = -1, drawing = false, scale = 1;
+// the user's work so far, kept in the browser too, so closing the page loses nothing
+let ed = {};
+try { ed = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { ed = {}; }
+for (const p of P) if (p.edited && !ed[p.id]) ed[p.id] = {regions: p.regions.map(r => ({box: r.box.slice()})), none_here: p.none_here, edited: true};
+
+document.getElementById('title').textContent = PROJ.title;
+document.title = PROJ.title;
+document.getElementById('help').innerHTML =
+  'Red boxes are the parts the program reads as <b>' + PROJ.name + '</b>. Click a box to choose it, then drag it to move ' +
+  'it or drag its blue corners to make it bigger or smaller. "Draw a new box", then drag on the page. When you are done, ' +
+  'press <b>Save</b>: the browser downloads <b>regions_edited.json</b>. Leave it in your Downloads folder (the program ' +
+  'looks there) or put it in the folder of this page. Your work is also kept in this browser until you save.';
+
+function state(p) { return ed[p.id] || {regions: p.regions.map(r => ({box: r.box.slice()})), none_here: p.none_here, edited: false}; }
+function touch(p) { const s = state(p); s.edited = true; ed[p.id] = s; localStorage.setItem(KEY, JSON.stringify(ed)); return s; }
+
+function buildList() {
+  const L = document.getElementById('list'), S = document.getElementById('pick');
+  L.innerHTML = ''; S.innerHTML = '';
+  P.forEach((p, i) => {
+    const s = state(p);
+    const tag = s.none_here ? 'none' : (s.edited ? 'changed' : (s.regions.length ? '' : 'nothing found'));
+    const d = document.createElement('div');
+    d.innerHTML = p.label + (tag ? ' <span class="tag">(' + tag + ')</span>' : '');
+    d.className = i === cur ? 'cur' : '';
+    d.onclick = () => show(i);
+    L.appendChild(d);
+    const o = document.createElement('option');
+    o.value = i; o.textContent = (i + 1) + '. ' + p.label + (tag ? ' (' + tag + ')' : '');
+    S.appendChild(o);
+  });
+  S.value = cur;
+  const c = L.children[cur]; if (c) c.scrollIntoView({block: 'nearest'});
+}
+
+function show(i) {
+  if (i < 0 || i >= P.length) return;
+  cur = i; sel = -1;
+  const p = P[i], img = document.getElementById('img');
+  img.onload = () => { scale = img.width / p.w; draw(); };
+  img.src = p.img;
+  img.style.width = Math.min(1000, window.innerWidth - 300) + 'px';
+  buildList();
+}
+function go(d) { show(cur + d); }
+
+function draw() {
+  const p = P[cur], s = state(p), st = document.getElementById('stage');
+  st.querySelectorAll('.box').forEach(b => b.remove());
+  document.getElementById('nonehere').style.display = s.none_here ? 'flex' : 'none';
+  document.getElementById('noBtn').className = s.none_here ? 'on' : '';
+  document.getElementById('drawBtn').className = drawing ? 'on' : '';
+  s.regions.forEach((r, k) => {
+    const b = document.createElement('div');
+    b.className = 'box' + (k === sel ? ' sel' : '');
+    place(b, r.box);
+    b.innerHTML = '<span class="n">' + (k + 1) + '</span>' + ['nw', 'ne', 'sw', 'se'].map(c => '<div class="h ' + c + '"></div>').join('');
+    // any edge or corner resizes, the middle moves; no need to choose the box first
+    b.onmousemove = e => { if (!drawing) b.style.cursor = CURSORS[edgeAt(e, b)]; };
+    b.onmousedown = e => startDrag(e, k, edgeAt(e, b));
+    st.appendChild(b);
+  });
+}
+const CURSORS = {move: 'move', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize',
+                 nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize'};
+function edgeAt(e, el) {
+  // which edge the mouse is on: within 12 px of it, inside or just outside the box
+  const r = el.getBoundingClientRect(), m = 12;
+  let h = '';
+  if (e.clientY - r.top < m) h += 'n'; else if (r.bottom - e.clientY < m) h += 's';
+  if (e.clientX - r.left < m) h += 'w'; else if (r.right - e.clientX < m) h += 'e';
+  return h || 'move';
+}
+function place(el, box) {
+  el.style.left = box[0] * scale + 'px'; el.style.top = box[1] * scale + 'px';
+  el.style.width = (box[2] - box[0]) * scale + 'px'; el.style.height = (box[3] - box[1]) * scale + 'px';
+}
+
+function startDrag(e, k, how) {
+  if (drawing) return;
+  e.preventDefault(); e.stopPropagation();
+  sel = k; const p = P[cur], s = touch(p), r = s.regions[k], b0 = r.box.slice(), x0 = e.clientX, y0 = e.clientY;
+  draw();
+  const el = document.getElementById('stage').querySelectorAll('.box')[k];
+  const move = ev => {
+    const dx = (ev.clientX - x0) / scale, dy = (ev.clientY - y0) / scale, b = b0.slice();
+    if (how === 'move') { b[0] += dx; b[2] += dx; b[1] += dy; b[3] += dy; }
+    if (how.includes('n')) b[1] += dy; if (how.includes('s') && how !== 'move') b[3] += dy;
+    if (how.includes('w')) b[0] += dx; if (how.includes('e') && how !== 'move') b[2] += dx;
+    r.box = [Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3])].map(Math.round);
+    place(el, r.box);
+  };
+  const up = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up);
+                     localStorage.setItem(KEY, JSON.stringify(ed)); buildList(); };
+  document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
+}
+
+document.getElementById('stage').addEventListener('mousedown', e => {
+  if (!drawing) { if (e.target.id === 'img' || e.target.id === 'nonehere') { sel = -1; draw(); } return; }
+  e.preventDefault();
+  const st = document.getElementById('stage').getBoundingClientRect();
+  const x0 = (e.clientX - st.left) / scale, y0 = (e.clientY - st.top) / scale;
+  const s = touch(P[cur]); s.none_here = false;
+  s.regions.push({box: [x0, y0, x0 + 1, y0 + 1]}); sel = s.regions.length - 1; draw();
+  const r = s.regions[sel], el = document.getElementById('stage').querySelectorAll('.box')[sel];
+  const move = ev => {
+    const x = (ev.clientX - st.left) / scale, y = (ev.clientY - st.top) / scale;
+    r.box = [Math.min(x0, x), Math.min(y0, y), Math.max(x0, x), Math.max(y0, y)].map(Math.round); place(el, r.box);
+  };
+  const up = () => {
+    document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up);
+    if (r.box[2] - r.box[0] < 20 || r.box[3] - r.box[1] < 20) { s.regions.splice(sel, 1); sel = -1; }
+    drawing = false; localStorage.setItem(KEY, JSON.stringify(ed)); draw(); buildList();
+  };
+  document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
+});
+
+function toggleDraw() { drawing = !drawing; draw(); }
+function delSel() {
+  if (sel < 0) { alert('First click a box to choose it.'); return; }
+  const s = touch(P[cur]); s.regions.splice(sel, 1); sel = -1;
+  localStorage.setItem(KEY, JSON.stringify(ed)); draw(); buildList();
+}
+function toggleNo() { const s = touch(P[cur]); s.none_here = !s.none_here; if (s.none_here) s.regions = []; localStorage.setItem(KEY, JSON.stringify(ed)); draw(); buildList(); }
+function resetPage() {
+  if (!confirm('Put back the program\'s own boxes on this page?')) return;
+  delete ed[P[cur].id]; localStorage.setItem(KEY, JSON.stringify(ed)); sel = -1; draw(); buildList();
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Delete' || e.key === 'Backspace') { if (sel >= 0) { e.preventDefault(); delSel(); } }
+  if (e.key === 'ArrowRight' && e.target.tagName !== 'SELECT') go(1);
+  if (e.key === 'ArrowLeft' && e.target.tagName !== 'SELECT') go(-1);
+});
+
+function save() {
+  const out = {about: 'Areas drawn in editor.html (page pixels: left, top, right, bottom). Only pages changed are here.',
+               project: PROJ.key || PROJ.title, saved: new Date().toISOString(), pages: {}};
+  for (const p of P) {
+    const s = ed[p.id];
+    if (s && s.edited) out.pages[p.id] = {regions: s.regions.map(r => ({box: r.box.map(Math.round)})), none_here: !!s.none_here,
+                                          edited: true, program: p.auto, label: p.label};
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], {type: 'application/json'}));
+  a.download = 'regions_edited.json'; a.click();
+  document.getElementById('status').textContent = 'Saved ' + Object.keys(out.pages).length + ' changed page(s) to your Downloads.';
+}
+show(0);
+</script>
+</body>
+</html>

@@ -1,0 +1,108 @@
+"""Run one OCR engine over line pictures, in the Python that has that engine installed:
+
+    python engines.py <engine> <list.json> <out.json> <settings as JSON>
+
+list.json: [[line id, picture path], ...]; out.json: {line id: text}, added to (lines already read are skipped, so a
+second run after a change reads only the new lines).  Beside it, out.conf.json: {line id: [[word, confidence 0-1,
+(Tesseract) [x0, y0, x1, y1] in the line picture], ...]}: the engine's own confidence in each word (Tesseract's word
+confidence; Kraken's letters' confidences, the lowest in the word); Paddle gives none.
+
+engines (settings from the project file's "engines"):
+  tess:<model>[:sharp]  Tesseract 5, one line (--psm 13); settings: tessdata, tesseract; ':sharp' reads the picture
+                        after an unsharp mask
+  kraken                a Kraken recognition model; settings: model (a .safetensors / .mlmodel file)
+  paddle                the paddleocr-hebrew line recognizer; settings: model (its folder)
+This file uses only the standard library at the top, so any of the engines' Pythons can run it.
+"""
+import json
+import os
+import sys
+
+
+def main():
+    eng, lst, out, cfg = sys.argv[1], sys.argv[2], sys.argv[3], json.loads(sys.argv[4])
+    items = json.load(open(lst, encoding='utf8'))
+    done = json.load(open(out, encoding='utf8')) if os.path.exists(out) else {}
+    cout = out[:-5] + '.conf.json'
+    confs = json.load(open(cout, encoding='utf8')) if os.path.exists(cout) else {}
+    has_conf = eng != 'paddle'
+    todo = [(i, p) for i, p in items if i not in done or (has_conf and i not in confs)]
+    if not todo:
+        print(eng, 'nothing new')
+        return
+    from PIL import Image, ImageFilter
+    if eng.startswith('tess:'):
+        os.environ['OMP_THREAD_LIMIT'] = '1'
+        import pytesseract
+        from concurrent.futures import ThreadPoolExecutor
+        pytesseract.pytesseract.tesseract_cmd = cfg.get('tesseract', 'tesseract')
+        parts = eng.split(':')
+        model, sharp = parts[1], 'sharp' in parts[2:]
+        os.environ['TESSDATA_PREFIX'] = cfg['tessdata']
+
+        def go(x):
+            im = Image.open(x[1])
+            if sharp:
+                im = im.filter(ImageFilter.UnsharpMask(radius=2, percent=150, threshold=2))
+            d = pytesseract.image_to_data(im, lang=model, config='--oem 1 --psm 13', output_type=pytesseract.Output.DICT)
+            ws = [(t, max(0.0, float(c)) / 100, [l, tp, l + w, tp + h])
+                  for t, c, l, tp, w, h in zip(d['text'], d['conf'], d['left'], d['top'], d['width'], d['height'])
+                  if t.strip()]
+            return ws
+        with ThreadPoolExecutor(cfg.get('threads', os.cpu_count() or 4)) as ex:
+            wres = list(ex.map(go, todo))
+        res = [' '.join(w[0] for w in ws) for ws in wres]
+    elif eng == 'kraken':
+        import torch
+        from kraken.tasks import RecognitionTaskModel
+        from kraken.configs import RecognitionInferenceConfig
+        from kraken.containers import Segmentation, BBoxLine
+        torch.set_num_threads(6)
+        model = RecognitionTaskModel.load_model(cfg['model'])
+        gpu = torch.cuda.is_available()
+        cfg = model.resolve_config(RecognitionInferenceConfig(bidi_reordering='R', num_line_workers=0,
+                                                              accelerator='gpu' if gpu else 'auto',
+                                                              device=1 if gpu else 'auto'))
+        res, wres = [], []
+        for i, p in todo:
+            im = Image.open(p).convert('RGB')
+            seg = Segmentation(type='bbox', text_direction='horizontal-tb', imagename='x', script_detection=False,
+                               lines=[BBoxLine(id='l', bbox=(0, 0, im.width, im.height))])
+            recs = list(model.predict(im=im, segmentation=seg, config=cfg))
+            res.append(' '.join(r.prediction for r in recs))
+            ws = []
+            for r in recs:
+                cur, cc = '', []
+                for ch, c in zip(r.prediction, list(r.confidences) + [1.0] * len(r.prediction)):
+                    if ch.isspace():
+                        if cur:
+                            ws.append((cur, min(cc)))
+                        cur, cc = '', []
+                    else:
+                        cur += ch
+                        cc.append(float(c))
+                if cur:
+                    ws.append((cur, min(cc)))
+            wres.append(ws)
+    elif eng == 'paddle':
+        import cv2
+        from paddleocr_hebrew import HebrewOCR
+        o = HebrewOCR.line(cfg['model'])
+        res = []
+        for k in range(0, len(todo), 64):
+            crops = [cv2.cvtColor(cv2.imread(p, 0), cv2.COLOR_GRAY2BGR) for _, p in todo[k:k + 64]]
+            res += o.rec.rec_crops(crops, mode='cascade')
+    else:
+        raise SystemExit('unknown engine ' + eng)
+    for (i, _), t in zip(todo, res):
+        done[i] = t
+    json.dump(done, open(out, 'w', encoding='utf8'), ensure_ascii=False)
+    if has_conf:
+        for (i, _), ws in zip(todo, wres):
+            confs[i] = [[w[0], round(w[1], 3)] + ([w[2]] if len(w) > 2 else []) for w in ws]
+        json.dump(confs, open(cout, 'w', encoding='utf8'), ensure_ascii=False)
+    print(eng, len(todo), 'lines read')
+
+
+if __name__ == '__main__':
+    main()

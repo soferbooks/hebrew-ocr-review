@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Words to check</title>
+<!--
+  The review of the words the program is still unsure of.  Works from the disk with no server and no internet; nothing
+  is uploaded.  It reads data.js beside it (or data.json when served by a website), written by edition/review.py.
+  "Save" downloads review_decisions.json (and regions_edited.json if a box was changed); on a website that sets
+  window.REVIEW_API the answers are sent there instead.  Nothing in this file is about one book.
+-->
+<script src="data.js"></script>
+<style>
+  body { font-family: Arial, sans-serif; margin: 0; background: #f2f2f2; color: #222; }
+  #top { position: sticky; top: 0; z-index: 10; background: #fff; border-bottom: 1px solid #ccc; padding: 8px 12px;
+         display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button { font-size: 15px; padding: 7px 12px; border-radius: 6px; border: 1px solid #888; background: #fafafa; cursor: pointer; }
+  button:hover { background: #e8f0ff; }
+  button.main { background: #1a5fb4; color: #fff; border-color: #1a5fb4; }
+  button.on { background: #ffe9a8; border-color: #c90; }
+  #title { font-size: 18px; font-weight: bold; margin-right: 8px; }
+  #count { font-size: 14px; color: #444; }
+  #status { font-size: 14px; color: #070; }
+  #grid { display: grid; grid-template-columns: minmax(420px, 1fr) minmax(300px, 0.5fr); gap: 12px;
+          padding: 12px; height: calc(100vh - 64px); box-sizing: border-box; }
+  #main { display: grid; grid-template-rows: auto minmax(160px, 1fr); gap: 12px; min-height: 0; }
+  #work { max-height: 62vh; }
+  #row { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; overflow-x: auto; margin: 10px 0; }
+  #row > * { flex: none; }
+  #peek { display: none; }
+  #closePage { display: none; float: right; }
+  #text span.vil { color: #1a5fb4; }
+  @media (max-width: 800px) {
+    #grid { grid-template-columns: 1fr; height: auto; padding: 8px; }
+    #main { grid-template-rows: auto auto; }
+    #work { max-height: none; }
+    #textPanel { max-height: 45vh; }
+    #keyhelp { display: none; }
+    #pagePanel { display: none; }
+    #pagePanel.open { display: block; position: fixed; inset: 0; z-index: 50; border-radius: 0; }
+    #pagePanel.open #closePage { display: inline-block; }
+    #peek { display: flex; gap: 8px; align-items: center; cursor: pointer; color: #1a5fb4; font-size: 14px; margin-bottom: 8px; }
+    #peek img { width: 48px; border: 1px solid #999; }
+    #top { padding: 6px; gap: 5px; } #title, #count { display: none; }
+    #top button { font-size: 13px; padding: 5px 8px; }
+    #row { flex-wrap: wrap; overflow-x: visible; }
+    #opts { max-width: 100%; overflow-x: auto; }
+    #opts button { font-size: 17px; padding: 4px 6px; }
+    #opts button .k { display: none; }
+    .pic .lab { font-size: 12px; }
+  }
+  .panel { background: #fff; border: 1px solid #ccc; border-radius: 6px; overflow: auto; padding: 10px; }
+  .panel h2 { font-size: 15px; margin: 0 0 8px; color: #555; font-weight: normal; }
+  #text { direction: rtl; text-align: right; font-family: "Times New Roman", "David", serif; font-size: 21px; line-height: 1.8; }
+  #text span { padding: 0 1px; border-radius: 3px; }
+  #text span.flag { border-bottom: 2px solid #d33; cursor: pointer; }
+  #text span.done { border-bottom: 2px solid #2a2; }
+  #text span.cur { background: #ffe066; }
+  #text p { margin: 0 0 10px; }
+  .pic { margin-bottom: 12px; }
+  .pic .lab { font-size: 14px; color: #555; margin-bottom: 3px; }
+  .pic .frame { position: relative; display: inline-block; border: 1px solid #999; }
+  .pic .scroll { max-width: 100%; overflow-x: auto; }
+  .pic img { display: block; }
+  .pic .mark { position: absolute; border: 2px solid #e00; box-shadow: 0 0 0 2000px rgba(255,255,255,.0); }
+  #opts { direction: rtl; display: flex; flex-wrap: nowrap; gap: 8px; }
+  #opts button { font-family: "Times New Roman", "David", serif; font-size: 24px; direction: rtl; }
+  #opts button .k { font-family: Arial; font-size: 12px; color: #777; margin-left: 6px; }
+  #opts button .p { font-family: Arial; font-size: 12px; color: #070; margin-right: 6px; }
+  #opts button.picked { background: #d6f5d6; border-color: #2a2; }
+  #typed { font-size: 20px; direction: rtl; width: 160px; padding: 4px 8px; font-family: "Times New Roman", "David", serif; }
+  #reads { font-size: 13px; color: #444; border-collapse: collapse; margin-top: 8px; }
+  #reads td { padding: 2px 8px; border-bottom: 1px solid #eee; }
+  #reads tr.hd td { font-size: 12px; color: #666; vertical-align: bottom; }
+  #reads .na { color: #aaa; }
+  details.keys summary { cursor: pointer; color: #1a5fb4; }
+  #reads td.w { direction: rtl; font-family: "Times New Roman", serif; font-size: 18px; }
+  #answerLine { font-size: 14px; margin: 6px 0; }
+  #stage { position: relative; display: inline-block; user-select: none; border: 1px solid #999; }
+  #stage img { display: block; }
+  .box { position: absolute; border: 2px solid #e00; background: rgba(255, 0, 0, .08); cursor: move; }
+  .box::before { content: ''; position: absolute; inset: -8px; }
+  .box.sel { border-color: #06c; background: rgba(0, 100, 255, .10); }
+  .here { position: absolute; border: 2px solid #f80; background: rgba(255, 150, 0, .35); pointer-events: none; }
+  #nonehere { position: absolute; inset: 0; background: rgba(120,120,120,.45); display: none; color: #fff; font-size: 24px;
+            font-weight: bold; align-items: center; justify-content: center; }
+  .keys { font-size: 13px; color: #555; line-height: 1.6; }
+  kbd { border: 1px solid #aaa; border-radius: 3px; padding: 0 4px; background: #f7f7f7; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="top">
+  <span id="title"></span>
+  <button onclick="move(-1)" title="Up arrow">&larr; Previous</button>
+  <button onclick="nextOpen()" class="main" title="N or Down arrow">Next unsure word &rarr;</button>
+  <span id="count"></span>
+  <span style="flex:1"></span>
+  <button onclick="offline()" title="Everything this page needs, in one file, to keep working with no internet">Download to work offline</button>
+  <button onclick="document.getElementById('upload').click()">Upload my answers</button>
+  <input type="file" id="upload" accept=".json,application/json" style="display:none" onchange="uploadAnswers(this)">
+  <button class="main" onclick="save()" title="Ctrl+S">Save my answers</button>
+  <span id="status"></span>
+</div>
+<div id="grid">
+  <div id="main">
+    <div class="panel" id="work">
+      <h2 id="where"></h2>
+      <div id="peek" onclick="openPage(true)" title="Show the whole page"><img id="peekImg"><span>Show the whole page</span></div>
+      <div id="pics"></div>
+      <div id="answerLine"></div>
+      <div id="row">
+        <div id="opts"></div>
+        <input id="typed" dir="rtl" placeholder="type the right word">
+        <button onclick="typedAnswer()">Use this</button>
+        <button onclick="answer('', 'no word')" title="Delete key">No word here</button>
+      </div>
+      <details class="keys"><summary>? What does the percent mean</summary>
+        <p id="explain"></p>
+        <p id="mixups"></p>
+      </details>
+      <p class="keys" id="keyhelp"><kbd>1</kbd>-<kbd>4</kbd> choose a reading &nbsp; <kbd>Enter</kbd> the program's choice is right &nbsp;
+        <kbd>T</kbd> type a correction &nbsp; <kbd>Delete</kbd> no word here &nbsp; <kbd>N</kbd>/<kbd>&darr;</kbd> next unsure word
+        &nbsp; <kbd>&uarr;</kbd> previous &nbsp; <kbd>Ctrl</kbd>+<kbd>S</kbd> save</p>
+    </div>
+    <div class="panel" id="textPanel"><h2>The text as it now stands. Red underline: unsure; green: answered; <span id="filledKey"></span></h2><div id="text"></div></div>
+  </div>
+  <div class="panel" id="pagePanel">
+    <button id="closePage" onclick="openPage(false)">Close &times;</button>
+    <h2>The whole page. Red boxes: the areas the program reads, one for each column; orange: this word's line.</h2>
+    <div style="margin-bottom:6px">
+      <button id="pageBtn" onclick="flipPage()">Show the other printing</button>
+      <button id="drawBtn" onclick="toggleDraw()">Draw a new box</button>
+      <button onclick="delSel()">Delete the chosen box</button>
+    </div>
+    <div id="stage"><img id="img"><div id="nonehere">NONE ON THIS PAGE</div></div>
+    <p class="keys">Drag a box's middle to move it, an edge to make it bigger or smaller. A changed box is saved with
+      your answers (regions_edited.json); the program then reads the page again.</p>
+  </div>
+</div>
+<script>
+let D = window.REVIEW;
+const API = window.REVIEW_API || null;          // on the website: where the answers are sent
+async function start() {
+  if (!D) D = await (await fetch('data.json')).json();
+  init();
+}
+let PROJ, ITEMS, PAGES, AKEY, RKEY, ans = {}, ed = {}, cur = 0, pageSide = 0, sel = -1, drawing = false, scale = 1;
+const byPage = {};
+
+function init() {
+  PROJ = D.project; ITEMS = D.items; PAGES = D.pages;
+  PAGES.forEach(p => byPage[p.id] = p);
+  AKEY = 'review:' + PROJ.key; RKEY = 'areas-editor:' + PROJ.key + (PROJ.version ? ':' + PROJ.version : '');   // (the same store as editor.html's boxes)
+  try { ans = JSON.parse(localStorage.getItem(AKEY) || '{}'); } catch (e) { ans = {}; }
+  try { ed = JSON.parse(localStorage.getItem(RKEY) || '{}'); } catch (e) { ed = {}; }
+  document.getElementById('title').textContent = PROJ.title;
+  document.title = PROJ.title;
+  document.getElementById('explain').textContent = D.explain || '';
+  document.getElementById('filledKey').textContent = D.filled_key || '';
+  buildText();
+  const mx = Object.entries(D.strengths || {}).map(([s, v]) => '<b>' + ((D.source_names || {})[s] || s) + '</b>: right ' +
+    Math.round(v.right * 100) + '%' + (v.mixes_up.length ? '; ' + v.mixes_up.slice(0, 3).join(', ').replace(/: \d+/g, '') : ''));
+  document.getElementById('mixups').innerHTML = 'What we learned about each reader:<br>' + mx.join('<br>');
+  const first = ITEMS.findIndex(it => !ans[it.id]);
+  show(first < 0 ? 0 : first);
+}
+
+// ---------------------------------------------------------------- panel 1: the text
+function buildText() {
+  const T = document.getElementById('text'), flagAt = {}, vil = new Set(D.filled || []);
+  ITEMS.forEach((it, i) => flagAt[it.k] = i);
+  T.innerHTML = '';
+  let p = document.createElement('p');
+  D.text.forEach((w, k) => {
+    const i = flagAt[k];
+    if (!w && i === undefined) return;
+    const s = document.createElement('span');
+    s.id = 'w' + k;
+    s.textContent = i !== undefined && ans[ITEMS[i].id] ? (ans[ITEMS[i].id].answer || '∅') : (w || '∅');
+    if (vil.has(k)) s.className = 'vil';
+    if (i !== undefined) { s.className += ans[ITEMS[i].id] ? ' flag done' : ' flag'; s.onclick = () => show(i); }
+    p.appendChild(s); p.appendChild(document.createTextNode(' '));
+    if (/:$/.test(w)) { T.appendChild(p); p = document.createElement('p'); }
+  });
+  T.appendChild(p);
+}
+function markText() {
+  document.querySelectorAll('#text span.cur').forEach(s => s.classList.remove('cur'));
+  const it = ITEMS[cur], s = document.getElementById('w' + it.k);
+  if (!s) return;
+  const a = ans[it.id];
+  s.textContent = a ? (a.answer || '∅') : (it.word || '∅');
+  s.className = 'flag cur' + (a ? ' done' : '') + ((D.filled || []).includes(it.k) ? ' vil' : '');
+  const T = document.getElementById('textPanel');      // (scroll the text panel only, not the whole page)
+  T.scrollTop = s.offsetTop - T.offsetTop - T.clientHeight / 2;
+}
+
+// ---------------------------------------------------------------- panel 2: the close-ups and the answer
+function show(i) {
+  if (!ITEMS.length) { document.getElementById('where').textContent = 'Nothing left to check.'; return; }
+  cur = Math.max(0, Math.min(ITEMS.length - 1, i)); sel = -1; drawing = false;
+  const it = ITEMS[cur], a = ans[it.id];
+  document.getElementById('where').textContent = 'Word ' + it.n + ' of ' + ITEMS.length +
+    ' - our program is ' + Math.round(it.conf * 100) + '% sure of its choice' +
+    (it.filled ? ' (' + it.filled + ')' : '');
+  const P = document.getElementById('pics'); P.innerHTML = '';
+  it.pictures.forEach(pc => {
+    const d = document.createElement('div'); d.className = 'pic';
+    d.innerHTML = '<div class="lab">' + pc.printing + (pc.whole_line ? ' (the whole line is marked)' : '') + '</div>';
+    const fr = document.createElement('div'); fr.className = 'frame';
+    const img = new Image(); img.src = pc.img;
+    // never smaller than the picture itself (it is cut at full sharpness); up to twice, as the panel allows
+    const show2 = Math.max(1, Math.min(2, (P.clientWidth - 20) / pc.w));
+    img.style.width = Math.round(pc.w * show2) + 'px';
+    const m = document.createElement('div'); m.className = 'mark';
+    const b = pc.box, pad = 3;
+    Object.assign(m.style, {left: (b[0] * show2 - pad) + 'px', top: (b[1] * show2 - pad) + 'px',
+                            width: ((b[2] - b[0]) * show2 + 2 * pad) + 'px', height: ((b[3] - b[1]) * show2 + 2 * pad) + 'px'});
+    fr.appendChild(img); fr.appendChild(m);
+    const sc = document.createElement('div'); sc.className = 'scroll'; sc.appendChild(fr); d.appendChild(sc); P.appendChild(d);
+    // the marked word in view when the close-up is wider than the panel
+    requestAnimationFrame(() => { sc.scrollLeft = b[0] * show2 - sc.clientWidth / 2; });
+  });
+  const O = document.getElementById('opts'); O.innerHTML = '';
+  it.options.slice(0, 4).forEach(([f, p], j) => {
+    const b = document.createElement('button');
+    b.innerHTML = '<span class="k">' + (j + 1) + '</span>' + (f || '(no word)') + '<span class="p">' + Math.round(p * 100) + '%</span>';
+    if (a && a.answer === f) b.className = 'picked';
+    b.onclick = () => answer(f, j === 0 ? 'the program\'s choice' : 'chose a reading');
+    O.appendChild(b);
+  });
+  document.getElementById('answerLine').innerHTML = a ? 'Your answer: <b dir="rtl">' + (a.answer || '(no word)') + '</b>' :
+    'The program chose: <b dir="rtl">' + (it.word || '(no word)') + '</b>. Is it right?';
+  document.getElementById('typed').value = '';
+  const open = ITEMS.filter(x => !ans[x.id]).length;
+  document.getElementById('count').textContent = open + ' still to check, ' + (ITEMS.length - open) + ' answered';
+  pageSide = 0;
+  markText(); drawPage();
+  const pc0 = curPic(); if (pc0) document.getElementById('peekImg').src = byPage[pc0.page].img;
+}
+function openPage(on) { document.getElementById('pagePanel').classList.toggle('open', on); if (on) drawPage(); }
+function move(d) { show(cur + d); }
+function nextOpen() {
+  for (let j = 1; j <= ITEMS.length; j++) { const i = (cur + j) % ITEMS.length; if (!ans[ITEMS[i].id]) { show(i); return; } }
+  document.getElementById('status').textContent = 'Every word is answered. Press Save.';
+}
+function answer(text, how) {
+  const it = ITEMS[cur];
+  ans[it.id] = {id: it.id, line: it.line, k: it.k, vote_choice: it.vote_choice, answer: text.trim(), how: how,
+                program: it.word, options: it.options.map(o => o[0]).join(' | '), when: new Date().toISOString()};
+  localStorage.setItem(AKEY, JSON.stringify(ans));
+  const s = document.getElementById('w' + it.k);
+  if (s) { s.textContent = text.trim() || '\u2205'; s.classList.add('done'); }
+  document.getElementById('typed').blur();
+  nextOpen();
+}
+function typedAnswer() {
+  const v = document.getElementById('typed').value.trim();
+  if (!v) { alert('Type the right word first (or press "No word here").'); return; }
+  answer(v, 'typed');
+}
+
+// ---------------------------------------------------------------- panel 3: the page and its areas
+function pagesOf(it) { return it.pictures.filter(pc => byPage[pc.page]); }
+function flipPage() { pageSide = (pageSide + 1) % Math.max(1, pagesOf(ITEMS[cur]).length); drawPage(); }
+function curPic() { const ps = pagesOf(ITEMS[cur]); return ps[Math.min(pageSide, ps.length - 1)]; }
+function state(p) {
+  return ed[p.id] || {regions: p.regions.map(r => ({box: r.box.slice()})), none_here: p.none_here, edited: p.edited};
+}
+function touch(p) { const s = state(p); s.edited = true; s.touched = true; ed[p.id] = s; localStorage.setItem(RKEY, JSON.stringify(ed)); return s; }
+function drawPage() {
+  const pc = curPic(), img = document.getElementById('img'), st = document.getElementById('stage');
+  document.getElementById('pageBtn').style.display = pagesOf(ITEMS[cur]).length > 1 ? '' : 'none';
+  if (!pc) { img.removeAttribute('src'); return; }
+  const p = byPage[pc.page];
+  img.onload = () => {
+    scale = img.width / p.w;
+    st.querySelectorAll('.box,.here').forEach(b => b.remove());
+    const s = state(p);
+    document.getElementById('nonehere').style.display = s.none_here ? 'flex' : 'none';
+    document.getElementById('drawBtn').className = drawing ? 'on' : '';
+    s.regions.forEach((r, k) => {
+      const b = document.createElement('div'); b.className = 'box' + (k === sel ? ' sel' : '');
+      place(b, r.box);
+      b.onmousemove = e => { if (!drawing) b.style.cursor = CURSORS[edgeAt(e, b)]; };
+      b.onmousedown = e => startDrag(e, p, k, edgeAt(e, b));
+      st.appendChild(b);
+    });
+    const h = document.createElement('div'); h.className = 'here';
+    place(h, pc.at.map((v, j) => v + (j < 2 ? -4 : 4))); st.appendChild(h);
+  };
+  img.style.width = Math.min(560, document.getElementById('stage').parentElement.clientWidth - 30) + 'px';
+  if (img.getAttribute('src') === p.img) img.onload(); else img.src = p.img;
+}
+const CURSORS = {move: 'move', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize',
+                 nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize'};
+function edgeAt(e, el) {
+  const r = el.getBoundingClientRect(), m = 8;
+  let h = '';
+  if (e.clientY - r.top < m) h += 'n'; else if (r.bottom - e.clientY < m) h += 's';
+  if (e.clientX - r.left < m) h += 'w'; else if (r.right - e.clientX < m) h += 'e';
+  return h || 'move';
+}
+function place(el, box) {
+  el.style.left = box[0] * scale + 'px'; el.style.top = box[1] * scale + 'px';
+  el.style.width = (box[2] - box[0]) * scale + 'px'; el.style.height = (box[3] - box[1]) * scale + 'px';
+}
+function startDrag(e, p, k, how) {
+  if (drawing) return;
+  e.preventDefault(); e.stopPropagation();
+  sel = k; const s = touch(p), r = s.regions[k], b0 = r.box.slice(), x0 = e.clientX, y0 = e.clientY;
+  drawPage();
+  const mv = ev => {
+    const dx = (ev.clientX - x0) / scale, dy = (ev.clientY - y0) / scale, b = b0.slice();
+    if (how === 'move') { b[0] += dx; b[2] += dx; b[1] += dy; b[3] += dy; }
+    else { if (how.includes('n')) b[1] += dy; if (how.includes('s')) b[3] += dy;
+           if (how.includes('w')) b[0] += dx; if (how.includes('e')) b[2] += dx; }
+    r.box = [Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3])].map(Math.round);
+    const el = document.getElementById('stage').querySelectorAll('.box')[k]; if (el) place(el, r.box);
+  };
+  const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up);
+                     localStorage.setItem(RKEY, JSON.stringify(ed)); };
+  document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+}
+document.getElementById('stage').addEventListener('mousedown', e => {
+  if (!drawing) { if (e.target.id === 'img') { sel = -1; drawPage(); } return; }
+  e.preventDefault();
+  const p = byPage[curPic().page], st = document.getElementById('stage').getBoundingClientRect();
+  const x0 = (e.clientX - st.left) / scale, y0 = (e.clientY - st.top) / scale;
+  const s = touch(p); s.none_here = false;
+  s.regions.push({box: [x0, y0, x0 + 1, y0 + 1]}); sel = s.regions.length - 1;
+  const r = s.regions[sel];
+  const mv = ev => {
+    const x = (ev.clientX - st.left) / scale, y = (ev.clientY - st.top) / scale;
+    r.box = [Math.min(x0, x), Math.min(y0, y), Math.max(x0, x), Math.max(y0, y)].map(Math.round); drawPage();
+  };
+  const up = () => {
+    document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up);
+    if (r.box[2] - r.box[0] < 20 || r.box[3] - r.box[1] < 20) { s.regions.splice(sel, 1); sel = -1; }
+    drawing = false; localStorage.setItem(RKEY, JSON.stringify(ed)); drawPage();
+  };
+  document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+});
+function toggleDraw() { drawing = !drawing; drawPage(); }
+function delSel() {
+  if (sel < 0) { alert('First click a box to choose it.'); return; }
+  const s = touch(byPage[curPic().page]); s.regions.splice(sel, 1); sel = -1;
+  localStorage.setItem(RKEY, JSON.stringify(ed)); drawPage();
+}
+
+// ---------------------------------------------------------------- keys and saving
+document.addEventListener('keydown', e => {
+  const typing = e.target.id === 'typed';
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
+  if (typing) {
+    if (e.key === 'Enter') { e.preventDefault(); typedAnswer(); }
+    if (e.key === 'Escape') e.target.blur();
+    return;
+  }
+  const it = ITEMS[cur];
+  if (/^[1-4]$/.test(e.key) && it.options[+e.key - 1]) { answer(it.options[+e.key - 1][0], +e.key === 1 ? 'the program\'s choice' : 'chose a reading'); }
+  else if (e.key === 'Enter') { e.preventDefault(); answer(it.word, 'the program\'s choice'); }
+  else if (e.key === 't' || e.key === 'T' || e.key === '/') { e.preventDefault(); document.getElementById('typed').focus(); }
+  else if (e.key === 'Delete') { if (sel >= 0) delSel(); else answer('', 'no word'); }
+  else if (e.key === 'n' || e.key === 'N' || e.key === 'ArrowDown') { e.preventDefault(); nextOpen(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+});
+
+// ---------------------------------------------------------------- offline: one file with everything, and answers back
+async function offline() {
+  if (location.protocol === 'file:') { alert('This page is already on your computer: it works with no internet as it is.'); return; }
+  const st = document.getElementById('status'); st.textContent = 'Preparing the download...';
+  const files = [['review.html', await (await fetch(location.pathname)).arrayBuffer()],
+                 ['data.js', new TextEncoder().encode('window.REVIEW = ' + JSON.stringify(D) + ';\n')],
+                 ['my_answers_so_far.json', new TextEncoder().encode(JSON.stringify({answers: Object.values(ans)}))]];
+  const imgs = new Set();
+  D.items.forEach(it => it.pictures.forEach(p => imgs.add(p.img)));
+  D.pages.forEach(p => imgs.add(p.img));
+  for (const f of imgs) files.push([f, await (await fetch(f)).arrayBuffer()]);
+  const blob = makeZip(files.map(([n, b]) => [D.project.key + '_review/' + n, new Uint8Array(b)]));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = D.project.key + '_review.zip'; a.click();
+  st.textContent = 'Downloaded. Unzip it and open review.html; your answers stay in that browser until you upload them.';
+}
+function crc32(b) {
+  let c, t = crc32.t || (crc32.t = Array.from({length: 256}, (_, n) => { c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; }));
+  let x = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) x = t[(x ^ b[i]) & 0xFF] ^ (x >>> 8); return (x ^ 0xFFFFFFFF) >>> 0;
+}
+function makeZip(files) {           // a plain zip (stored, not squeezed: the pictures are squeezed already)
+  const parts = [], central = []; let off = 0;
+  const u16 = v => [v & 255, (v >> 8) & 255], u32 = v => [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255];
+  for (const [name, data] of files) {
+    const nm = new TextEncoder().encode(name), crc = crc32(data);
+    const head = [...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0), ...u32(crc),
+                  ...u32(data.length), ...u32(data.length), ...u16(nm.length), ...u16(0)];
+    parts.push(new Uint8Array(head), nm, data);
+    central.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0),
+                  ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(nm.length), ...u16(0), ...u16(0), ...u16(0),
+                  ...u16(0), ...u32(0), ...u32(off)]), nm);
+    off += head.length + nm.length + data.length;
+  }
+  const csize = central.reduce((s, x) => s + x.length, 0);
+  const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length),
+                              ...u32(csize), ...u32(off), ...u16(0)]);
+  return new Blob([...parts, ...central, end], {type: 'application/zip'});
+}
+function uploadAnswers(inp) {
+  const f = inp.files[0]; if (!f) return;
+  f.text().then(t => {
+    let n = 0;
+    try { for (const a of (JSON.parse(t).answers || [])) if (a && a.id) { ans[a.id] = a; n++; } }
+    catch (e) { alert('That file is not a file of answers from this page.'); return; }
+    localStorage.setItem(AKEY, JSON.stringify(ans)); buildText(); show(cur);
+    document.getElementById('status').textContent = n + ' answer(s) added from ' + f.name + '.';
+  });
+  inp.value = '';
+}
+
+function download(name, obj) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 1)], {type: 'application/json'}));
+  a.download = name; a.click();
+}
+async function save() {
+  const answers = {about: 'Answers from the review page', project: PROJ.key, saved: new Date().toISOString(),
+                   answers: Object.values(ans)};
+  // the areas: every page changed before (from the package) and every page changed here
+  const touched = Object.keys(ed).filter(id => ed[id].touched);
+  let regions = null;
+  if (touched.length) {
+    regions = {about: 'Areas drawn in editor.html or review.html (page pixels: left, top, right, bottom). Only pages changed are here.',
+               project: PROJ.key, saved: new Date().toISOString(), pages: Object.assign({}, D.edited_pages)};
+    for (const id of Object.keys(ed)) {
+      const s = ed[id];
+      if (s && s.edited) regions.pages[id] = {regions: s.regions.map(r => ({box: r.box.map(Math.round)})), none_here: !!s.none_here,
+                                             edited: true, program: (byPage[id] || {}).auto, label: (byPage[id] || {label: id}).label};
+    }
+  }
+  if (API) {
+    const r = await fetch(API, {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify({answers, regions})});
+    document.getElementById('status').textContent = r.ok ? 'Saved.' : 'Could not save - please try again.';
+    return;
+  }
+  download('review_decisions.json', answers);
+  if (regions) setTimeout(() => download('regions_edited.json', regions), 400);
+  document.getElementById('status').textContent = 'Saved ' + answers.answers.length + ' answer(s)' +
+    (regions ? ' and the changed boxes' : '') + ' to your Downloads.';
+}
+start();
+</script>
+</body>
+</html>

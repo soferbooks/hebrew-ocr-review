@@ -1,0 +1,135 @@
+"""Step 2: cut every area into lines and read each line with the printing's OCR engines.
+
+Lines: the area's picture is made black and white (Otsu); rows with ink make a line, a thin run of ink (dots, nikud,
+a geresh above) joins the line next to it; a line of much larger letters (e.g. the main text the commentary is
+printed around) is marked 'big' and not read.  Each line is saved as a picture (work/lines/<id>.png; the id is the
+page and the line's box, so an unchanged area keeps its lines and their readings).
+
+Engines: the project file's "engines" says, for each engine family, which Python runs it and its settings:
+  "engines": {"tess": {"python": ..., "tessdata": ..., "tesseract": ...},
+              "kraken": {"python": ..., "model": ...}, "paddle": {"python": ..., "model": ...}}
+Results: work/ocr/<printing>_<engine>.json {line id: text} and .conf.json; work/lines.json.
+"""
+import json
+import os
+import subprocess
+import sys
+
+import cv2
+import numpy as np
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def segment(gray, box):
+    """Lines of one area: [(x0, y0, x1, y1, big)] in page pixels."""
+    x0, y0, x1, y1 = [int(round(v)) for v in box]
+    x0, y0 = max(0, x0), max(0, y0)
+    a = gray[y0:y1, x0:x1]
+    if a.size == 0:
+        return []
+    t, _ = cv2.threshold(a, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    ink = a < (t if 40 < t < 220 else 128)          # (a page already black and white: Otsu gives 0)
+    on = ink.sum(1) > max(2, 0.01 * a.shape[1])
+    runs, s = [], None
+    for y, v in enumerate(list(on) + [False]):
+        if v and s is None:
+            s = y
+        elif not v and s is not None:
+            runs.append([s, y])
+            s = None
+    if not runs:
+        return []
+    hs = sorted(e - b for b, e in runs)
+    hm = hs[len(hs) * 2 // 3] if hs else 10        # (a typical full line: thin runs are dots and marks)
+    merged = True
+    while merged and len(runs) > 1:
+        merged = False
+        for k, (b, e) in enumerate(runs):
+            if e - b < 0.45 * hm:
+                up = b - runs[k - 1][1] if k > 0 else 1e9
+                dn = runs[k + 1][0] - e if k + 1 < len(runs) else 1e9
+                if min(up, dn) < 0.6 * hm:
+                    j = k - 1 if up <= dn else k + 1
+                    runs[j] = [min(runs[j][0], b), max(runs[j][1], e)]
+                    del runs[k]
+                    merged = True
+                    break
+    out = []
+    hs = sorted(e - b for b, e in runs if e - b >= 0.45 * hm)
+    med = hs[len(hs) // 2] if hs else hm
+    for b, e in runs:
+        if e - b < 0.45 * hm:
+            continue
+        cols = np.where(ink[b:e].sum(0) > 0)[0]
+        if len(cols) == 0:
+            continue
+        pad = max(3, int(0.15 * (e - b)))
+        out.append((x0 + max(0, int(cols[0]) - pad), y0 + max(0, b - pad), x0 + min(a.shape[1], int(cols[-1]) + pad + 1),
+                    y0 + min(a.shape[0], e + pad), (e - b) > 1.6 * med))
+    return out
+
+
+def make_lines(pr, regions, pages):
+    d = os.path.join(pr.work, "lines")
+    os.makedirs(d, exist_ok=True)
+    lines = []
+    for p in pages:
+        regs = regions[p["id"]]["regions"]
+        if not regs:
+            continue
+        gray = np.array(Image.open(p["png"]).convert("L"))
+        for ri, r in enumerate(regs):
+            for k, (a, b, c, e, big) in enumerate(segment(gray, r["box"])):
+                lid = f"{p['id']}_{a}_{b}_{c}_{e}"
+                f = os.path.join(d, lid + ".png")
+                if not os.path.exists(f):
+                    Image.fromarray(gray[b:e, a:c]).save(f)
+                lines.append({"id": lid, "page": p["id"], "printing": p["printing"], "region": ri, "line": k,
+                              "box": [a, b, c, e], "big": bool(big), "png": f})
+    json.dump(lines, open(os.path.join(pr.work, "lines.json"), "w", encoding="utf8"), ensure_ascii=False)
+    return lines
+
+
+def engine_settings(pr, eng):
+    fam = eng.split(":")[0]
+    s = dict(pr["engines"].get(fam, {}))
+    for k in ("tessdata", "model", "python"):
+        if s.get(k):
+            s[k] = pr.path(s[k])
+    return s
+
+
+def out_file(pr, printing, eng):
+    return os.path.join(pr.work, "ocr", f"{printing}_{eng.replace(':', '_')}.json")
+
+
+def run_engines(pr, lines, log=print):
+    os.makedirs(os.path.join(pr.work, "ocr"), exist_ok=True)
+    for p in pr["printings"]:
+        items = [[l["id"], l["png"]] for l in lines if l["printing"] == p["key"] and not l["big"]]
+        if not items:
+            continue
+        lst = os.path.join(pr.work, "ocr", f"list_{p['key']}.json")
+        json.dump(items, open(lst, "w", encoding="utf8"), ensure_ascii=False)
+        for eng in p.get("engines", []):
+            s = engine_settings(pr, eng)
+            py = s.pop("python", None) or sys.executable
+            r = subprocess.run([py, os.path.join(HERE, "engines.py"), eng, lst, out_file(pr, p["key"], eng), json.dumps(s)],
+                               capture_output=True, text=True, encoding="utf8", errors="replace",
+                               env={**os.environ, "PYTHONIOENCODING": "utf8"})
+            tail = (r.stdout.strip().splitlines() or [""])[-1]
+            log(f"  {p['key']} {eng}: {tail}" + ("" if r.returncode == 0 else " FAILED: " + r.stderr[-800:]))
+
+
+def readings(pr, printing):
+    """{engine: ({line id: text}, {line id: [[word, conf, box?]]})} of one printing."""
+    out = {}
+    for eng in pr.printing(printing).get("engines", []):
+        f = out_file(pr, printing, eng)
+        if os.path.exists(f):
+            c = f[:-5] + ".conf.json"
+            out[eng] = (json.load(open(f, encoding="utf8")),
+                        json.load(open(c, encoding="utf8")) if os.path.exists(c) else {})
+    return out

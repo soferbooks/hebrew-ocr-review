@@ -1,0 +1,24 @@
+[project]
+name = "hebrew-ocr-review"
+version = "0.1.0"
+description = "Read a Hebrew text from page pictures with several OCR engines and printings; a person checks only the words still in doubt."
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.10"
+dependencies = ["numpy", "pillow", "opencv-python-headless", "pypdfium2", "rapidfuzz"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+hebrew-ocr-review = "hebrew_ocr_review.__main__:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["hebrew_ocr_review"]
+
+[tool.setuptools.package-data]
+hebrew_ocr_review = ["web/*.html"]

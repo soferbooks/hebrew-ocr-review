@@ -1,0 +1,31 @@
+{
+  "about": "An example: a commentary printed in the margins of a PDF with its own text layer, checked against photos of an older printing. Paths are relative to this file.",
+  "key": "my_commentary",
+  "title": "A commentary",
+  "name": "the commentary",
+  "work": "work",
+  "word_list": "wordlist.json",
+  "printings": [
+    {"key": "scan", "label": "The scanned edition", "script": "square letters",
+     "pdf": "scan.pdf", "pages": {"from": 12, "to": 20}, "id_prefix": "S_", "dpi": 400, "text_layer": true,
+     "role": "anchor",
+     "engines": ["tess:heb", "kraken", "paddle"],
+     "areas": {"mode": "heading", "heading_key": "שםהפירוש", "cont_words": ["(", "המשך"],
+               "stop_headings": ["הגהות", "מסורתהש\"ס"]}},
+    {"key": "older", "label": "The older printing", "script": "Rashi script",
+     "images": "older_photos", "id_prefix": "O_", "role": "base",
+     "engines": ["tess:DictaRashi", "kraken"],
+     "areas": {"mode": "match", "reference": "scan", "tsv_model": "DictaRashi",
+               "known_texts": "other_texts", "main_text": "main/main_text.txt"}},
+    {"key": "second_scan", "label": "Another scan", "pdf": "other.pdf", "pages": [101, 102, 103],
+     "id_prefix": "X_", "role": "vote", "show_pictures": false,
+     "engines": ["tess:heb"], "areas": {"mode": "manual"}}
+  ],
+  "engines": {
+    "tess": {"tesseract": "tesseract", "tessdata": "tessdata"},
+    "kraken": {"python": "venv_kraken/Scripts/python.exe", "model": "models/kraken_hebrew.safetensors"},
+    "paddle": {"python": "venv_paddle/Scripts/python.exe", "model": "models/paddleocr-hebrew"}
+  },
+  "context": {"python": "venv_torch/Scripts/python.exe", "model": "models/BEREL_3.0"},
+  "decide": {"sure": 0.97, "flag": 0.80, "flag_sentence": 0.90}
+}

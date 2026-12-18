@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+# a project's own files: pictures, readings, answers (never in this repository)
+work/
+review/
+learning/
+*.pdf
+regions.json
+regions_data.js
+regions_edited*.json
+review_decisions*.json
+overview.html
+text.txt
+doubts.tsv
+doubts_to_check.txt
