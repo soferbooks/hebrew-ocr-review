@@ -12,10 +12,9 @@ on a review page that also works offline and on a phone.
    or match lines against another printing of the same text, or you draw the areas yourself. Every area is cut into
    its columns, so two columns side by side are never read as one line. You can change any box in `editor.html`, and
    your boxes are used from then on.
-   Besides boxes, the editor can save a **traced shape** ("Draw around text"): the region is
-   `{"box": [l, t, r, b], "poly": [[x, y], ...]}` in page pixels, and everything outside the shape is made white before
-   lines are found and read, so only the text inside it is read. On a phone, one finger traces (or drags a box) and two
-   fingers move and zoom. Area files (`"mode": "file"`) may use `"poly"` too.
+   On a phone, one finger drags a box (or scrolls) and two fingers zoom.
+   An area file (`"mode": "file"`) may also give a region a shape, `{"box": [l, t, r, b], "poly": [[x, y], ...]}` in page
+   pixels: everything outside the shape is made white before lines are found and read.
 3. **Lines and OCR.** Each area is cut into lines, and every engine reads every line. Only new lines are read again.
    Where a print is set so tight that the letters of one line reach the next, the lines are cut at the distance at
    which the rows of ink repeat.

@@ -31,9 +31,9 @@
   #list div .tag { font-size: 12px; color: #a60; }
   #list div.cur .tag { color: #ffd; }
   #stage { position: relative; display: inline-block; user-select: none; border: 1px solid #999; background: #fff;
-           touch-action: pinch-zoom; }
-  /* on a touch screen: one finger draws around text (or drags a box), two fingers move the page and zoom */
-  .box { touch-action: pinch-zoom; }
+           touch-action: manipulation; }
+  /* on a touch screen: one finger drags a box or scrolls the page, two fingers zoom */
+  .box, #stage.drawing { touch-action: none; }
   #stage img { display: block; }
   .box { position: absolute; border: 3px solid #e00; background: rgba(255, 0, 0, .10); cursor: move; }
   .box::before { content: ''; position: absolute; inset: -11px; }  /* lets an edge be caught just outside the box */
@@ -64,7 +64,6 @@
   <button onclick="go(1)">Next page &rarr;</button>
   <span style="width:16px"></span>
   <button id="drawBtn" onclick="toggleDraw()">Draw a new box</button>
-  <button id="lassoBtn" onclick="toggleLasso()">Draw around text</button>
   <button onclick="delSel()">Delete the chosen box</button>
   <button id="noBtn" onclick="toggleNo()">This page has none</button>
   <button onclick="resetPage()">Put back the program's boxes</button>
@@ -81,7 +80,7 @@
 const P = window.PAGES || [];
 const PROJ = window.PROJECT || {name: 'the commentary', title: 'Areas to read'};
 const KEY = 'areas-editor:' + (PROJ.key || PROJ.title) + (PROJ.version ? ':' + PROJ.version : '');
-let cur = 0, sel = -1, drawing = false, lasso = false, scale = 1, fingers = 0, cancelGesture = null;
+let cur = 0, sel = -1, drawing = false, scale = 1, fingers = 0, cancelGesture = null;
 // a second finger means the person is moving or zooming the page: whatever one finger began is dropped
 document.addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && ++fingers > 1 && cancelGesture) cancelGesture(); }, true);
 const lift = e => { if (e.pointerType === 'touch') fingers = Math.max(0, fingers - 1); };
@@ -95,8 +94,8 @@ document.getElementById('title').textContent = PROJ.title;
 document.title = PROJ.title;
 document.getElementById('help').innerHTML =
   'Red boxes are the parts the program reads as <b>' + PROJ.name + '</b>. Drag a box by its middle to move it, or by any edge or corner to make it bigger or ' +
-  'smaller (with a finger too). "Draw a new box", then drag on the page; or "Draw around text" and trace around it (only what is inside is read). ' +
-  'On a phone: one finger draws around text (or drags a box), two fingers move and zoom. When you are done, ' +
+  'smaller (with a finger too). "Draw a new box", then drag on the page. ' +
+  'On a phone: one finger drags a box or scrolls, two fingers zoom. When you are done, ' +
   'press <b>Save</b>: the browser downloads <b>regions_edited.json</b>. Leave it in your Downloads folder (the program ' +
   'looks there) or put it in the folder of this page. Your work is also kept in this browser until you save.';
 
@@ -140,7 +139,6 @@ function draw() {
   document.getElementById('nonehere').style.display = s.none_here ? 'flex' : 'none';
   document.getElementById('noBtn').className = s.none_here ? 'on' : '';
   document.getElementById('drawBtn').className = drawing ? 'on' : '';
-  document.getElementById('lassoBtn').className = lasso ? 'on' : '';
   drawShapes();
   s.regions.forEach((r, k) => {
     const b = document.createElement('div');
@@ -148,7 +146,7 @@ function draw() {
     place(b, r.box);
     b.innerHTML = '<span class="n">' + (k + 1) + '</span>' + ['nw', 'ne', 'sw', 'se'].map(c => '<div class="h ' + c + '"></div>').join('');
     // any edge or corner resizes, the middle moves; no need to choose the box first
-    b.onpointermove = e => { if (!drawing && !lasso && e.pointerType === 'mouse') b.style.cursor = CURSORS[edgeAt(e, b)]; };
+    b.onpointermove = e => { if (!drawing && e.pointerType === 'mouse') b.style.cursor = CURSORS[edgeAt(e, b)]; };
     b.onpointerdown = e => startDrag(e, k, edgeAt(e, b));
     st.appendChild(b);
   });
@@ -169,7 +167,7 @@ function place(el, box) {
 }
 
 function startDrag(e, k, how) {
-  if (drawing || lasso) return;
+  if (drawing) return;
   e.preventDefault(); e.stopPropagation();
   sel = k; const p = P[cur], s = touch(p), r = s.regions[k], b0 = r.box.slice(), q0 = r.poly ? r.poly.map(q => q.slice()) : null, x0 = e.clientX, y0 = e.clientY;
   draw();
@@ -195,7 +193,6 @@ function startDrag(e, k, how) {
 }
 
 document.getElementById('stage').addEventListener('pointerdown', e => {
-  if (lasso || (e.pointerType === 'touch' && !drawing && fingers <= 1 && (e.target.id === 'img' || e.target.id === 'shapes'))) { startLasso(e); return; }
   if (!drawing) { if (e.target.id === 'img' || e.target.id === 'nonehere') { sel = -1; draw(); } return; }
   e.preventDefault();
   const st = document.getElementById('stage').getBoundingClientRect();
@@ -223,41 +220,7 @@ function drawShapes() {
   svg.innerHTML = s.regions.map((r, k) => r.poly ? '<polygon points="' + r.poly.map(([x, y]) => x * scale + ',' + y * scale).join(' ') +
     '" fill="' + (k === sel ? 'rgba(0,100,255,.15)' : 'rgba(255,0,0,.12)') + '" stroke="' + (k === sel ? '#06c' : '#e00') + '" stroke-width="3"/>' : '').join('');
 }
-function toggleLasso() {
-  drawing = false; document.getElementById('stage').classList.remove('drawing');
-  lasso = !lasso; document.getElementById('stage').classList.toggle('lasso', lasso); draw();
-}
-function startLasso(e) {
-  // a shape traced around the text with a finger or the mouse; the program reads only what is inside it
-  e.preventDefault();
-  const st = document.getElementById('stage').getBoundingClientRect(), pts = [];
-  const add = ev => { const x = (ev.clientX - st.left) / scale, y = (ev.clientY - st.top) / scale, l = pts[pts.length - 1];
-                      if (!l || Math.hypot(x - l[0], y - l[1]) > 8 / scale) pts.push([x, y]);
-                      const svg = document.getElementById('shapes');
-                      let pl = svg.querySelector('polyline');
-                      if (!pl) { pl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline'); svg.appendChild(pl);
-                                 pl.setAttribute('fill', 'rgba(0,100,255,.10)'); pl.setAttribute('stroke', '#06c'); pl.setAttribute('stroke-width', '3'); }
-                      pl.setAttribute('points', pts.map(([a, b]) => a * scale + ',' + b * scale).join(' ')); };
-  add(e);
-  let dropped = false;
-  cancelGesture = () => { dropped = true; up(); };
-  const up = () => {
-    cancelGesture = null;
-    document.removeEventListener('pointermove', add); document.removeEventListener('pointerup', up);
-    document.removeEventListener('pointercancel', up);
-    const xs = pts.map(q => q[0]), ys = pts.map(q => q[1]);
-    const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map(Math.round);
-    if (!dropped && pts.length >= 3 && box[2] - box[0] >= 20 && box[3] - box[1] >= 20) {
-      const s = touch(P[cur]); s.none_here = false;
-      s.regions.push({box, poly: pts.map(q => q.map(Math.round))}); sel = s.regions.length - 1;
-    }
-    lasso = false; document.getElementById('stage').classList.remove('lasso');
-    localStorage.setItem(KEY, JSON.stringify(ed)); draw(); buildList();
-  };
-  document.addEventListener('pointermove', add); document.addEventListener('pointerup', up);
-  document.addEventListener('pointercancel', up);
-}
-function toggleDraw() { lasso = false; document.getElementById('stage').classList.remove('lasso'); drawing = !drawing; document.getElementById('stage').classList.toggle('drawing', drawing); draw(); }
+function toggleDraw() { drawing = !drawing; document.getElementById('stage').classList.toggle('drawing', drawing); draw(); }
 function delSel() {
   if (sel < 0) { alert('First click a box to choose it.'); return; }
   const s = touch(P[cur]); s.regions.splice(sel, 1); sel = -1;
