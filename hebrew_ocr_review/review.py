@@ -109,14 +109,22 @@ def package(pr, log=print):
               "readings": [[names.get(s, s), r[0], r[1], r[2] if len(r) > 2 else None] for s, r in w["readings"].items()],
               "pictures": []}
         for p in sorted(shown, key=lambda p: p is not base):
-            got = close_up(cfg, w, p["key"], regions, lines, page_im)
+            got, near = close_up(cfg, w, p["key"], regions, lines, page_im), False
+            for d in (1, -1, 2, -2, 3, -3):
+                if got:
+                    break
+                # (this printing has nothing read at the word itself: the place around it, from the words beside)
+                j = w["k"] + d
+                if 0 <= j < len(words) and words[j]["where"].get(p["key"] + " word"):
+                    got, near = close_up(cfg, words[j], p["key"], regions, lines, page_im), True
             if not got:
                 continue
             crop, cbox, pid, ln, box = got
             f = f"img/near/{n + 1}_{p['key']}.jpg"
             size["close-ups"] += jpeg(crop, os.path.join(out, f), cfg["quality"])
             it["pictures"].append({"printing": p.get("label", p["key"]), "img": f, "w": crop.width, "h": crop.height,
-                                   "box": cbox, "whole_line": not w["where"].get(p["key"] + " word"),
+                                   "box": cbox, "near": near,
+                                   "whole_line": not near and not w["where"].get(p["key"] + " word"),
                                    "page": pid, "at": ln["box"] if ln else box})
             used.add(pid)
         items.append(it)

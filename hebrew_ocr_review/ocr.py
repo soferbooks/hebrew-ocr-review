@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def segment(gray, box):
-    """Lines of one area: [(x0, y0, x1, y1, big)] in page pixels."""
+    """Lines of one area: [(x0, y0, x1, y1, big, cut)] in page pixels (cut: cut from lines that touched)."""
     x0, y0, x1, y1 = [int(round(v)) for v in box]
     x0, y0 = max(0, x0), max(0, y0)
     a = gray[y0:y1, x0:x1]
@@ -31,7 +31,8 @@ def segment(gray, box):
         return []
     t, _ = cv2.threshold(a, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     ink = a < (t if 40 < t < 220 else 128)          # (a page already black and white: Otsu gives 0)
-    on = ink.sum(1) > max(2, 0.01 * a.shape[1])
+    prof = ink.sum(1)
+    on = prof > max(2, 0.01 * a.shape[1])
     runs, s = [], None
     for y, v in enumerate(list(on) + [False]):
         if v and s is None:
@@ -56,10 +57,28 @@ def segment(gray, box):
                     del runs[k]
                     merged = True
                     break
-    out = []
     hs = sorted(e - b for b, e in runs if e - b >= 0.45 * hm)
     med = hs[len(hs) // 2] if hs else hm
+    # lines that touch (a dark scan, tall letters reaching the next line) make one tall run: cut it at the rows with
+    # least ink, where each piece is an ordinary line's height
+    prof_s = np.convolve(prof, np.ones(3) / 3, mode="same")
+    split = []
     for b, e in runs:
+        cur, n0 = b, len(split)
+        while e - cur > 1.6 * med:
+            lo, hi = cur + int(0.7 * med), min(e - int(0.6 * med), cur + int(1.35 * med))
+            if hi <= lo:
+                break
+            y = lo + int(np.argmin(prof_s[lo:hi]))
+            body = prof_s[cur:e]
+            if prof_s[y] > 0.35 * np.median(body[body > 0]):
+                break                            # no valley: one line of larger letters
+            split.append([cur, y, True])
+            cur = y
+        split.append([cur, e, len(split) > n0])
+    runs = split
+    out = []
+    for b, e, cut in runs:
         if e - b < 0.45 * hm:
             continue
         cols = np.where(ink[b:e].sum(0) > 0)[0]
@@ -67,7 +86,7 @@ def segment(gray, box):
             continue
         pad = max(3, int(0.15 * (e - b)))
         out.append((x0 + max(0, int(cols[0]) - pad), y0 + max(0, b - pad), x0 + min(a.shape[1], int(cols[-1]) + pad + 1),
-                    y0 + min(a.shape[0], e + pad), (e - b) > 1.6 * med))
+                    y0 + min(a.shape[0], e + pad), (e - b) > 1.6 * med, cut))
     return out
 
 
@@ -81,13 +100,13 @@ def make_lines(pr, regions, pages):
             continue
         gray = np.array(Image.open(p["png"]).convert("L"))
         for ri, r in enumerate(regs):
-            for k, (a, b, c, e, big) in enumerate(segment(gray, r["box"])):
+            for k, (a, b, c, e, big, cut) in enumerate(segment(gray, r["box"])):
                 lid = f"{p['id']}_{a}_{b}_{c}_{e}"
                 f = os.path.join(d, lid + ".png")
                 if not os.path.exists(f):
                     Image.fromarray(gray[b:e, a:c]).save(f)
                 lines.append({"id": lid, "page": p["id"], "printing": p["printing"], "region": ri, "line": k,
-                              "box": [a, b, c, e], "big": bool(big), "png": f})
+                              "box": [a, b, c, e], "big": bool(big), "cut": bool(cut), "png": f})
     json.dump(lines, open(os.path.join(pr.work, "lines.json"), "w", encoding="utf8"), ensure_ascii=False)
     return lines
 

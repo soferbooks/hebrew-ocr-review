@@ -272,10 +272,14 @@ def match_areas(pr, p, pages, reference_words, check):
             u["score"] = len(wn & vbi) / len(wn) if wn else 0.0
             u["other"] = max((len(wn & b) / len(wn) for b in others.values()), default=0.0) if wn else 0.0
             u["big"] = u["h"] >= 1.3 * hmed
-            u["is"] = not u["big"] and len(u["own"]) >= 1 and u["score"] >= 0.12 and u["score"] > u["other"]
+            # the main text itself (not much larger in some printings): more of its word pairs are the main text's
+            # than the reference's (a commentary quotes the main text only in its opening words)
+            u["main"] = bool(main) and len(bi) >= 4 and len(bi & main) / len(bi) >= 0.4 and \
+                len(bi & main) > 1.5 * len(bi & vbi)
+            u["is"] = not u["big"] and not u["main"] and len(u["own"]) >= 1 and u["score"] >= 0.12 and u["score"] > u["other"]
         for u in us:
             nb = u["nb"][:2]
-            if not u["is"] and not u["big"] and len(nb) == 2 and all(v["is"] for v in nb) and u["other"] < 0.3:
+            if not u["is"] and not u["big"] and not u["main"] and len(nb) == 2 and all(v["is"] for v in nb) and u["other"] < 0.3:
                 u["is2"] = True
         for u in us:
             if u.get("is2"):
@@ -298,7 +302,7 @@ def match_areas(pr, p, pages, reference_words, check):
                 best[1].append(u)
             else:
                 cols.append([u])
-        free = [u for u in us if not u["is"] and not u["big"] and u["other"] < 0.3]
+        free = [u for u in us if not u["is"] and not u["big"] and not u["main"] and u["other"] < 0.3]
         for c in cols:
             grew = True
             while grew:

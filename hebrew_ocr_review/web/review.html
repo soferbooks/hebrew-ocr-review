@@ -206,7 +206,7 @@ function show(i) {
   const P = document.getElementById('pics'); P.innerHTML = '';
   it.pictures.forEach(pc => {
     const d = document.createElement('div'); d.className = 'pic';
-    d.innerHTML = '<div class="lab">' + pc.printing + (pc.whole_line ? ' (the whole line is marked)' : '') + '</div>';
+    d.innerHTML = '<div class="lab">' + pc.printing + (pc.near ? ' (not read here: the word beside it is marked)' : pc.whole_line ? ' (the whole line is marked)' : '') + '</div>';
     const fr = document.createElement('div'); fr.className = 'frame';
     const img = new Image(); img.src = pc.img;
     // never smaller than the picture itself (it is cut at full sharpness); up to twice, as the panel allows

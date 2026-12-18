@@ -121,3 +121,38 @@ def test_a_word_in_doubt_goes_to_the_review_with_only_shown_pictures(tmp_path):
     data = json.load(open(tmp_path / "review" / "data.json", encoding="utf8"))
     assert data["items"] and all(pc["printing"] == "Printing A" for it in data["items"] for pc in it["pictures"])
     assert all(it["pictures"] for it in data["items"])
+
+
+def test_an_anchor_that_only_votes(tmp_path):
+    """The anchor gives the order only: where the fill printing read a word, the anchor's other reading never wins,
+    and its pictures are never shown."""
+    pr = make_project(tmp_path)
+    os.makedirs(tmp_path / "c", exist_ok=True)
+    page_picture(tmp_path / "c" / "1.png", 8)
+    pj = json.loads((tmp_path / "p.json").read_text(encoding="utf8"))
+    pj["printings"][0].update({"only_votes": True, "show_pictures": False})
+    pj["printings"].append({"key": "c", "label": "Printing C", "images": "c", "id_prefix": "C_", "deskew": False,
+                            "role": "fill", "engines": ["e1", "e2"], "areas": {"mode": "manual"}})
+    (tmp_path / "p.json").write_text(json.dumps(pj, ensure_ascii=False), encoding="utf8")
+    pr = load(str(tmp_path / "p.json"))
+    pages = make_pages(pr, log=lambda *a: None)
+    json.dump({p["id"]: p["printing"] for p in pages}, open(os.path.join(pr.work, "pages_index.json"), "w"))
+    json.dump({"project": "synthetic", "pages": {pid: {"edited": True, "regions": [{"box": [60, 100, 1140, 600]}]}
+                                                for pid in ("A_1", "B_1", "C_1")}},
+              open(tmp_path / "regions_edited.json", "w"))
+    areas.run(pr, pages, log=lambda *a: None)
+    regions = json.load(open(tmp_path / "regions.json", encoding="utf8"))["pages"]
+    lines = ocr.make_lines(pr, regions, pages)
+    # two of A's three readers read "דברי" as "דבר"; C's two read it right; B leaves a gap there (were all three of
+    # A's readers agreed on another word, every printing would vote and the place would go to the review)
+    fake_readings(pr, lines, {("a", e, "דברי"): "דבר" for e in ("e1", "e2")} |
+                  {("b", e, "דברי"): "" for e in ("e1", "e2")} |
+                  {("a", "e1", "מעשה"): "מעשח", ("a", "e2", "מעשה"): "מעשת", ("a", "e3", "מעשה"): "מעשם",
+                   ("b", "e1", "מעשה"): "מעשן", ("b", "e2", "מעשה"): "מעשך", ("c", "e1", "מעשה"): "מעשו"})
+    out = merge.run(pr, pages, log=lambda *a: None)
+    text = [w["word"] for w in out if w["word"]]
+    assert "דברי" in text and text.count("דבר") == TEXT.count("דבר")
+    review.package(pr, log=lambda *a: None)
+    data = json.load(open(tmp_path / "review" / "data.json", encoding="utf8"))
+    assert all(pc["printing"] != "Printing A" for it in data["items"] for pc in it["pictures"])
+    assert not any(p["id"].startswith("A_") for p in data["pages"])

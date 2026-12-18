@@ -16,6 +16,8 @@ Each printing:
                "base": its words are the text, the others correct it (default: the anchor);
                "fill": where the base has nothing, its readings give the words (the anchor fills by default);
                "vote": it only votes on words the others read
+  only_votes   true (with "anchor"): it gives the order only; its readings vote but never give a word where a base or
+               fill printing read one
   show_pictures  false: its pictures are never put in the review package (e.g. a scan that may not be shared)
 """
 import json

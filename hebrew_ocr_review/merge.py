@@ -201,6 +201,16 @@ def bits(key, line, src_at):
     return s, bx
 
 
+def main_text(pr):
+    """(word keys, word-pair keys) of the main text the commentary is printed with ("main_text" in "decide", or in
+    the base printing's areas), or None."""
+    f = pr["decide"].get("main_text") or pr.base.get("areas", {}).get("main_text")
+    if not f or not os.path.exists(pr.path(f)):
+        return None
+    ws = [k for k in (loose(w) for w in open(pr.path(f), encoding="utf8").read().split()) if k]
+    return set(ws), set(zip(ws, ws[1:]))
+
+
 # ---------------------------------------------------------------- the sentence
 def context_scores(pr, asks, log=print):
     """{place id: {reading: fit}} by a masked language model (context.py, in the Python that has torch); cached in
@@ -288,7 +298,7 @@ def run(pr, pages, log=print):
             cov = sum(x is not None for x in ph) / max(1, len(ph))
             log(f"{p['key']}: covers {cov:.0%} of the {anchor['key']} text; {unplaced} of its words not placed")
     fills = {p["key"] for p in pr.fills()}
-    voters = {p["key"] for p in pr["printings"] if p.get("role") == "vote"}
+    voters = {p["key"] for p in pr["printings"] if p.get("role") == "vote" or p.get("only_votes")}
 
     def at_k(k):
         """Every printing's sources at anchor word k (and the boxes)."""
@@ -306,9 +316,19 @@ def run(pr, pages, log=print):
     slots, boxes, kinds, line_of, left_out = [], [], [], [], []
     base_key = base["key"]
     blabel = base.get("label", base_key)
+    mt = main_text(pr)
     for k in range(len(A) + 1):
         if base is not anchor:
-            for (w0, l, src) in placed[base_key][2].get(k, []):
+            run = placed[base_key][2].get(k, [])
+            ks = [loose(x[0]) for x in run if loose(x[0])]
+            # words only the base has that are the main text (printed beside the commentary, in larger letters,
+            # and read with it where its lines touch): left out
+            main_like = bool(mt) and len(ks) >= 2 and sum(x in mt[0] for x in ks) >= 0.5 * len(ks) and \
+                any(b in mt[1] for b in zip(ks, ks[1:]))
+            for (w0, l, src) in run:
+                if main_like or l.get("cut"):
+                    left_out.append((len(slots), w0))
+                    continue
                 s, bx = bits(base_key, l, src)
                 slots.append(s), boxes.append(bx), kinds.append(f"only in {blabel}"), line_of.append(l["id"])
         if k == len(A):
@@ -332,7 +352,7 @@ def run(pr, pages, log=print):
         slots.append(s), boxes.append(bx), kinds.append(kind), line_of.append(A[k][1]["id"])
     KIND = Counter(kinds)
     log("where each word comes from: " + ", ".join(f"{k} {v}" for k, v in KIND.most_common())
-        + (f"; left out (the anchor's own additions in [ ]): {len(left_out)}" if left_out else ""))
+        + (f"; left out (the anchor's additions in [ ], the main text beside): {len(left_out)}" if left_out else ""))
     weights, winners = V.source_weights(slots)
     looks = V.learn_lookalikes(slots, winners)
     looks_base = V.learn_lookalikes([{a: b for a, b in s.items() if a.startswith(base_key + " ")} for s in slots],
@@ -342,11 +362,18 @@ def run(pr, pages, log=print):
     for src, st in V.strengths(model).items():
         log(f"  {src}: right {st['right']:.0%}; when sure: {st['right_when_sure']}; leaves out {st['leaves_out']:.1%}; "
             + "; ".join(st["mixes_up"][:4]))
-    pvs = []
+    pvs, disputed = [], set()
     for k, s in enumerate(slots):
         pv = V.vote_learned(s, model, temper=dec["temper"])
-        # a voting-only printing chooses only between what the base or fill printings read here
-        own = {V.key(t) for src, (t, _) in s.items() if src.split(" ", 1)[0] not in voters and t}
+        # where the base printing read nothing, the words come from the fill printings: a voting-only printing then
+        # chooses only between what they read (where the base read something, every printing votes on it)
+        base_read = any(src.split(" ", 1)[0] == base_key and t for src, (t, _) in s.items())
+        own = set() if base_read else {V.key(t) for src, (t, _) in s.items() if src.split(" ", 1)[0] in fills and t}
+        vv = Counter(V.key(t) for src, (t, _) in s.items() if src.split(" ", 1)[0] in voters and t)
+        vtop, vn = (vv.most_common(1)[0] if vv else ("", 0))
+        if own and vtop and vtop not in own and vn >= 3 and vn >= 0.75 * sum(vv.values()):
+            disputed.add(len(pvs))   # the voting printings agree on another word: all vote, and a person checks
+            own = set()
         if voters and own and any(kk not in own for kk in pv):
             kept = {kk: v for kk, v in pv.items() if kk in own}
             if kept:
@@ -395,7 +422,7 @@ def run(pr, pages, log=print):
             if same and not is_mark(w) and not V.is_lookalike(olds[0], otop, looks_base) and olds[0] in pv:
                 best, girsa = olds[0], True
                 w, conf = pv[best][1], max(probs.get(best, 0.0), FLAG)
-        doubt = conf < (FLAG_SENTENCE if c is not None and not girsa else FLAG)
+        doubt = conf < (FLAG_SENTENCE if c is not None and not girsa else FLAG) or k in disputed
         if doubt and sum(V.key(t) == best for t, _ in slots[k].values()) < 2:
             w = pv[cand_keys[0]][1]             # still unsure, and only one reader saw the best guess
         how = (f"{blabel}'s own reading (the others differ)" if girsa else

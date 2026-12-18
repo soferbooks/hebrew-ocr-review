@@ -44,8 +44,21 @@ def tokens(text: str) -> list[str]:
             if p and out:
                 out[-1] = out[-1].rstrip(":.,") + p[-1]
             continue
-        out.append(t)
+        out.append(unmirror(t))
     return out
+
+
+_OPEN = {")": "(", "]": "["}
+_CLOSE = {"(": ")", "[": "]"}
+
+
+def unmirror(t: str) -> str:
+    """A bracket an engine turned the wrong way (read left to right): ")שבת" -> "(שבת", "שבת(" -> "שבת)"."""
+    if len(t) > 1 and t[0] in _OPEN and key(t[1:]):
+        t = _OPEN[t[0]] + t[1:]
+    if len(t) > 1 and t[-1] in _CLOSE and key(t[:-1]):
+        t = t[:-1] + _CLOSE[t[-1]]
+    return t
 
 
 @dataclass

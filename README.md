@@ -58,6 +58,8 @@ Everything about one book is in its project file, not in the code. See `examples
   - `role`: `anchor`, `base`, `fill` or `vote`
   - optionally `text_layer` (the PDF's own text is one more reader)
   - optionally `show_pictures: false` (its pictures never go into the review package)
+  - optionally `only_votes: true` on the anchor (it gives the order only; where the base has nothing, the words come
+    from the fill printings, and a place where the anchor's readers clearly read another word goes to the review)
 - `engines`: the Python and model of each engine family (`tess`, `kraken`, `paddle`).
 - `context`: the Python and model folder of the language model. Leave it out to decide by the vote alone.
 - `decide`: how sure the program must be before it decides without the sentence (`sure`), and below what a word is

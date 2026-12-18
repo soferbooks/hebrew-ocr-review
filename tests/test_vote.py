@@ -116,3 +116,7 @@ def test_learned_weak_points_weigh_less():
     pv = V.vote_learned({"k": ("אס", 0.97), "p": ("אם", None)}, m)
     assert pv["אם"][0] > pv["אס"][0]
     assert "reads ס for ם" in V.strengths(m)["k"]["mixes_up"][0]
+
+
+def test_a_bracket_turned_the_wrong_way():
+    assert V.tokens(")שבת קמ:( [ר") == ["(שבת", "קמ:)", "[ר"]
