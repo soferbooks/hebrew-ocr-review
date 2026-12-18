@@ -9,8 +9,9 @@ Modes (the printing's "areas" in the project file):
            matched (word pairs) against the reference printing's text (from its areas' text layer) and against other
            texts printed on such pages ("known_texts": a folder of .txt files; "main_text": a .txt whose word pairs
            are left aside, e.g. the text all of them quote).  Pieces that are the text are gathered into columns.
-  file     the areas come from a file made by another program ("file": {page id: [{"box": [l, t, r, b], "note": ...}]},
-           in pixels of the page pictures, in reading order): for a layout this program does not find by itself.
+  file     the areas come from a file made by another program ("file": {page id: [{"box": [l, t, r, b], "note": ..., "poly": ...}]},
+           in pixels of the page pictures, in reading order; a region may also have "poly": [[x, y], ...], a traced shape
+           inside its box: only what is inside the shape is read): for a layout this program does not find by itself.
            With "columns": false they are used as they are (not cut into columns or joined).
   manual   nothing is found: the areas are drawn in the editor.
 Then the user's own boxes (regions_edited*.json, from the editor or the review page) replace the program's on each
@@ -361,13 +362,24 @@ def edited_file(pr):
     return dl[-1] if dl else None
 
 
+def shape(r, note=None):
+    """A region as kept: its box, its note, and its "poly" (a traced shape, [[x, y], ...] in page pixels) when it has one."""
+    out = {"box": [round(v) for v in r["box"]]}
+    if note is not None:
+        out["note"] = note
+    poly = r.get("poly")
+    if poly and len(poly) >= 3:
+        out["poly"] = [[round(x), round(y)] for x, y in poly]
+    return out
+
+
 def merge(auto, edited):
     out = {}
     for pid, regs in auto.items():
         e = (edited or {}).get("pages", {}).get(pid)
         if e is not None and e.get("edited"):
             none = bool(e.get("none_here"))
-            out[pid] = {"regions": [] if none else [{"box": [round(v) for v in r["box"]], "note": "drawn by hand"}
+            out[pid] = {"regions": [] if none else [shape(r, "drawn by hand")
                                                     for r in e.get("regions", [])],
                         "none_here": none, "edited": True}
         else:
@@ -382,9 +394,12 @@ def columns_only(pr, final, keep=()):
         if not f["regions"] or (pid in keep and not f["edited"]):
             continue
         gray = np.array(Image.open(os.path.join(pr.work, "pages", pid + ".png")).convert("L"))
-        notes = {tuple(r["box"]): r.get("note") for r in f["regions"]}
-        boxes = sorted(C.final_areas(gray, [r["box"] for r in f["regions"]]), key=C.order_key)
-        f["regions"] = [{"box": b, "note": notes.get(tuple(b)) or "one column"} for b in boxes]
+        shapes = [r for r in f["regions"] if r.get("poly")]      # a traced shape is read as drawn: never split or joined
+        plain = [r for r in f["regions"] if not r.get("poly")]
+        notes = {tuple(r["box"]): r.get("note") for r in plain}
+        boxes = sorted(C.final_areas(gray, [r["box"] for r in plain]), key=C.order_key) if plain else []
+        f["regions"] = sorted([{"box": b, "note": notes.get(tuple(b)) or "one column"} for b in boxes] + shapes,
+                              key=lambda r: C.order_key(r["box"]))
 
 
 def areas_version(final):
@@ -451,8 +466,8 @@ def write_outputs(pr, pages, auto, final, sizes):
     for p in pages:
         W, H = sizes[p["id"]]
         data.append({"id": p["id"], "label": p["label"], "img": f"{os.path.basename(pr.work)}/thumbs/{p['id']}.jpg",
-                     "w": W, "h": H, "regions": [{"box": r["box"]} for r in final[p["id"]]["regions"]],
-                     "auto": [{"box": r["box"]} for r in auto[p["id"]]],
+                     "w": W, "h": H, "regions": [shape(r) for r in final[p["id"]]["regions"]],
+                     "auto": [shape(r) for r in auto[p["id"]]],
                      "none_here": final[p["id"]]["none_here"], "edited": final[p["id"]]["edited"]})
     proj = {"key": pr["key"], "title": pr.get("title", pr["key"]) + " - the areas to read",
             "name": pr.get("name", "the text"), "version": areas_version(final)}
@@ -513,7 +528,7 @@ def run(pr, pages, log=print):
         elif mode == "file":
             given = json.load(open(pr.path(p["areas"]["file"]), encoding="utf8"))
             given = given.get("pages", given)
-            auto.update({g["id"]: [{"box": [round(v) for v in r["box"]], "note": r.get("note", "from the areas file")}
+            auto.update({g["id"]: [shape(r, r.get("note", "from the areas file"))
                                    for r in given.get(g["id"], [])] for g in pgs})
         else:
             auto.update({g["id"]: [] for g in pgs})

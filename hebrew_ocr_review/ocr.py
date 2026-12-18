@@ -118,6 +118,26 @@ def segment(gray, box):
     return out
 
 
+def whiten_outside(gray, region):
+    """The page picture with everything outside the region's traced shape ("poly") made white, so the lines and
+    the OCR see only what is inside it.  A region without a poly is returned as it is."""
+    poly = region.get("poly")
+    if not poly or len(poly) < 3:
+        return gray
+    x0, y0, x1, y1 = [int(round(v)) for v in region["box"]]
+    x0, y0 = max(0, x0), max(0, y0)
+    x1, y1 = min(gray.shape[1], x1), min(gray.shape[0], y1)
+    out = np.full_like(gray, 255)
+    if x1 <= x0 or y1 <= y0:
+        return out
+    mask = np.zeros((y1 - y0, x1 - x0), np.uint8)
+    pts = np.array([[round(x) - x0, round(y) - y0] for x, y in poly], np.int32)
+    cv2.fillPoly(mask, [pts], 255)
+    crop = gray[y0:y1, x0:x1]
+    out[y0:y1, x0:x1] = np.where(mask > 0, crop, 255)
+    return out
+
+
 def make_lines(pr, regions, pages):
     d = os.path.join(pr.work, "lines")
     os.makedirs(d, exist_ok=True)
@@ -128,11 +148,12 @@ def make_lines(pr, regions, pages):
             continue
         gray = np.array(Image.open(p["png"]).convert("L"))
         for ri, r in enumerate(regs):
-            for k, (a, b, c, e, big, cut) in enumerate(segment(gray, r["box"])):
+            g = whiten_outside(gray, r)
+            for k, (a, b, c, e, big, cut) in enumerate(segment(g, r["box"])):
                 lid = f"{p['id']}_{a}_{b}_{c}_{e}"
                 f = os.path.join(d, lid + ".png")
-                if not os.path.exists(f):
-                    Image.fromarray(gray[b:e, a:c]).save(f)
+                if g is not gray or not os.path.exists(f):     # (a shape's lines are always made again)
+                    Image.fromarray(g[b:e, a:c]).save(f)
                 lines.append({"id": lid, "page": p["id"], "printing": p["printing"], "region": ri, "line": k,
                               "box": [a, b, c, e], "big": bool(big), "cut": bool(cut), "png": f})
     json.dump(lines, open(os.path.join(pr.work, "lines.json"), "w", encoding="utf8"), ensure_ascii=False)

@@ -18,7 +18,7 @@ import shutil
 
 from PIL import Image
 
-from .areas import areas_version
+from .areas import areas_version, shape
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -138,9 +138,9 @@ def package(pr, log=print):
         f = f"img/pages/{pid}.jpg"
         size["pages"] += jpeg(t, os.path.join(out, f), cfg["page_quality"])
         r = regions[pid]
-        pages.append({"id": pid, "label": lab, "img": f, "w": pw, "h": ph, "regions": [{"box": x["box"]} for x in r["regions"]],
+        pages.append({"id": pid, "label": lab, "img": f, "w": pw, "h": ph, "regions": [shape(x) for x in r["regions"]],
                       "none_here": r["none_here"], "edited": r["edited"], "auto": auto.get(pid, [])})
-    edited = {pid: {"regions": [{"box": x["box"]} for x in r["regions"]], "none_here": r["none_here"], "edited": True,
+    edited = {pid: {"regions": [shape(x) for x in r["regions"]], "none_here": r["none_here"], "edited": True,
                     "program": auto.get(pid, []), "label": labels.get(pid, (pid,))[0]}
               for pid, r in regions.items() if r.get("edited")}
     nsrc = sum(len(p.get("engines", [])) + bool(p.get("text_layer")) for p in pr["printings"])

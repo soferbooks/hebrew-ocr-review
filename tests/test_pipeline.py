@@ -182,3 +182,51 @@ def test_areas_from_a_file_kept_as_given(tmp_path):
     pages = make_pages(pr, lambda *a: None)
     final, _ = areas.run(pr, pages, lambda *a: None)
     assert [r["box"] for r in final["A_1"]["regions"]] == boxes
+
+
+def _text_bars(a, x0, y0, n=6, w=300):
+    for i in range(n):
+        a[y0 + i * 50:y0 + i * 50 + 26, x0:x0 + w] = 0
+
+
+def test_traced_shape_reads_only_what_is_inside(tmp_path):
+    """SYNTHETIC TEST FIXTURE - not a real text: bars of 'text' inside and outside a triangle; with a "poly" only the
+    bars inside the triangle become lines, and the shape survives loading, merging with edits and writing out."""
+    # the bare function: bars on the left are inside the triangle's box but outside the triangle
+    a = np.full((600, 800), 255, np.uint8)
+    _text_bars(a, 100, 100, 5, 500)                      # five long bars, one under another
+    tri = [[100, 100], [600, 100], [100, 350]]           # the upper-left half of that block
+    reg = {"box": [100, 100, 600, 350], "poly": tri}
+    w = ocr.whiten_outside(a, reg)
+    assert w[110, 150] == 0 and w[110, 500] == 0          # inside near the top: kept
+    assert w[340, 590] == 255                              # the far corner of the box: whitened
+    assert (w[:, 700:] == 255).all() and (w[400:] == 255).all()
+    assert ocr.whiten_outside(a, {"box": [100, 100, 600, 350]}) is a      # no poly: as before
+    plain = ocr.segment(a, reg["box"])      # (without the shape: every bar whole)
+    shaped = ocr.segment(w, reg["box"])
+    assert sorted(g[2] for g in shaped) == [204, 304, 404, 504, 600] and all(g[2] == 600 for g in plain)
+
+    # the whole way: text inside and outside a triangle on a page
+    pr = make_project(tmp_path)
+    page = np.full((1600, 1200), 255, np.uint8)
+    _text_bars(page, 100, 100, 6)                         # inside the triangle
+    _text_bars(page, 700, 100, 6)                         # outside it, but inside its box
+    Image.fromarray(page).save(tmp_path / "a" / "1.png")
+    box = [60, 80, 1100, 420]
+    poly = [[60, 80], [600, 80], [60, 420]]                 # keeps the left bars, drops the right ones
+    (tmp_path / "found.json").write_text(json.dumps({"A_1": [{"box": box, "poly": poly}]}), encoding="utf8")
+    pr["printings"][0]["areas"] = {"mode": "file", "file": "found.json", "columns": False}
+    pages = make_pages(pr, lambda *a: None)
+    final, _ = areas.run(pr, pages, lambda *a: None)
+    assert final["A_1"]["regions"][0]["poly"] == poly      # kept
+    data = (tmp_path / "regions_data.js").read_text(encoding="utf8")
+    assert '"poly"' in data                                # written back for the editor
+    lines = ocr.make_lines(pr, final, [p for p in pages if p["id"] == "A_1"])
+    assert lines and all(l["box"][2] < 700 for l in lines)  # nothing read from the bars outside the triangle
+    first = np.array(Image.open(lines[0]["png"]))
+    assert first.min() == 0
+
+    # the editor's own file: a shape kept when merged with the program's areas
+    edited = {"pages": {"A_1": {"edited": True, "regions": [{"box": box, "poly": poly}, {"box": [1, 2, 30, 40]}]}}}
+    m = areas.merge({"A_1": []}, edited)
+    assert m["A_1"]["regions"][0]["poly"] == poly and "poly" not in m["A_1"]["regions"][1]
