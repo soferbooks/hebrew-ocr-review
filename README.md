@@ -12,7 +12,12 @@ on a review page that also works offline and on a phone.
    or match lines against another printing of the same text, or you draw the areas yourself. Every area is cut into
    its columns, so two columns side by side are never read as one line. You can change any box in `editor.html`, and
    your boxes are used from then on.
-   On a phone, one finger drags a box (or scrolls) and two fingers zoom.
+   Undo and Redo (Ctrl+Z, Ctrl+Y) take back or redo any change: a move, a resize, a box added or deleted, "This page
+   has none", and putting back the program's boxes. With a mouse, drag a box to move it, or by an edge or corner to
+   resize it, and "Draw a new box" by dragging on the page. On a phone the buttons are in a bar fixed to the bottom of
+   the screen (rarely used ones under "More", the help under "?"). A tap chooses a box; the chosen box shows big
+   handles to resize it and its own red × to delete it, and one finger on it moves it. "Add box" puts a new box in the
+   middle of what is on the screen, to be dragged into place. One finger anywhere else scrolls, two fingers zoom.
    An area file (`"mode": "file"`) may also give a region a shape, `{"box": [l, t, r, b], "poly": [[x, y], ...]}` in page
    pixels: everything outside the shape is made white before lines are found and read.
 3. **Lines and OCR.** Each area is cut into lines, and every engine reads every line. Only new lines are read again.

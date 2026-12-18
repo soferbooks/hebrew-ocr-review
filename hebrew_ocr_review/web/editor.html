@@ -7,104 +7,205 @@
 <!--
   A page-area editor: works from the file, with no server and no internet; nothing is uploaded.
   It reads regions_data.js beside it (written by the program: window.PAGES, and window.PROJECT for the names),
-  shows each page picture with the areas the program will read, and lets them be moved, resized, deleted or drawn.
+  shows each page picture with the areas the program will read, and lets them be moved, resized, deleted or added.
+  Every change can be undone (Undo / Redo, Ctrl+Z / Ctrl+Y).
   "Save" downloads regions_edited.json; the program picks it up from this folder or from the Downloads folder.
   Nothing in this file is about one book: the names come from window.PROJECT.
+  On a phone (narrow screen) the buttons sit in a bar fixed to the bottom of the screen; a tap chooses a box, which
+  then shows big handles and its own x to delete it; "Add box" puts a new box in the middle of what is on the screen.
 -->
 <script src="regions_data.js"></script>
 <style>
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
   body { font-family: Arial, sans-serif; margin: 0; background: #f2f2f2; color: #222; }
-  #top { position: sticky; top: 0; z-index: 10; background: #fff; border-bottom: 1px solid #ccc; padding: 10px 14px;
+  #head { display: flex; align-items: center; gap: 10px; padding: 8px 14px 4px; }
+  #title { font-size: 18px; font-weight: bold; flex: 1; min-width: 0; }
+  #helpBtn { width: 40px; height: 40px; padding: 0; border-radius: 50%; font-weight: bold; flex: none; }
+  #bar { position: sticky; top: 0; z-index: 20; background: #fff; border-bottom: 1px solid #ccc; padding: 10px 14px;
          display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #bar .row, #more { display: contents; }
   button, select { font-size: 16px; padding: 8px 14px; border-radius: 6px; border: 1px solid #888; background: #fafafa;
-                   cursor: pointer; }
+                   color: #222; cursor: pointer; font-family: inherit; }
   button:hover { background: #e8f0ff; }
+  button:disabled { opacity: .4; cursor: default; background: #fafafa; }
   button.main { background: #1a5fb4; color: #fff; border-color: #1a5fb4; }
   button.on { background: #ffe9a8; border-color: #c90; }
-  #title { font-size: 18px; font-weight: bold; margin-right: 10px; }
+  .short, #moreBtn { display: none; }
   #help { padding: 8px 14px; font-size: 14px; color: #444; }
-  #wrap { display: flex; gap: 14px; padding: 0 14px 14px; }
+  #help.hide { display: none; }
+  #wrap { display: flex; gap: 14px; padding: 10px 14px 14px; }
   #list { width: 230px; max-height: calc(100vh - 150px); overflow: auto; background: #fff; border: 1px solid #ccc;
           font-size: 14px; flex: none; }
   #list div { padding: 6px 8px; cursor: pointer; border-bottom: 1px solid #eee; }
   #list div.cur { background: #1a5fb4; color: #fff; }
   #list div .tag { font-size: 12px; color: #a60; }
   #list div.cur .tag { color: #ffd; }
-  #stage { position: relative; display: inline-block; user-select: none; border: 1px solid #999; background: #fff;
-           touch-action: manipulation; }
-  /* on a touch screen: one finger drags a box or scrolls the page, two fingers zoom */
-  .box, #stage.drawing { touch-action: none; }
+  #stage { position: relative; display: inline-block; user-select: none; -webkit-user-select: none;
+           border: 1px solid #999; background: #fff; touch-action: manipulation; -webkit-touch-callout: none; }
+  /* on a touch screen: one finger scrolls over the page and over boxes not chosen (a tap chooses one); one finger on the
+     chosen box moves or resizes it; two fingers always zoom */
+  .box { touch-action: manipulation; }
+  .box.sel { touch-action: pinch-zoom; z-index: 5; }
+  #stage.drawing, #stage.drawing .box { touch-action: none; cursor: crosshair; }
   #stage img { display: block; }
   .box { position: absolute; border: 3px solid #e00; background: rgba(255, 0, 0, .10); cursor: move; }
   .box::before { content: ''; position: absolute; inset: -11px; }  /* lets an edge be caught just outside the box */
   .box.shape { border: 2px dashed #e00; background: transparent; }
   #shapes { position: absolute; left: 0; top: 0; pointer-events: none; }
   .box.sel { border-color: #06c; background: rgba(0, 100, 255, .12); }
-  .box .h { position: absolute; width: 14px; height: 14px; background: #06c; border: 2px solid #fff; }
-  .box:not(.sel) .h { display: none; }
-  .h.nw { left: -9px; top: -9px; cursor: nwse-resize; } .h.ne { right: -9px; top: -9px; cursor: nesw-resize; }
-  .h.sw { left: -9px; bottom: -9px; cursor: nesw-resize; } .h.se { right: -9px; bottom: -9px; cursor: nwse-resize; }
+  .h { position: absolute; width: 14px; height: 14px; background: #06c; border: 2px solid #fff; --o: -9px; --m: -7px; }
+  .h.nw { left: var(--o); top: var(--o); cursor: nwse-resize; } .h.ne { right: var(--o); top: var(--o); cursor: nesw-resize; }
+  .h.sw { left: var(--o); bottom: var(--o); cursor: nesw-resize; } .h.se { right: var(--o); bottom: var(--o); cursor: nwse-resize; }
+  .h.n { left: calc(50% + var(--m)); top: var(--o); cursor: ns-resize; } .h.s { left: calc(50% + var(--m)); bottom: var(--o); cursor: ns-resize; }
+  .h.w { top: calc(50% + var(--m)); left: var(--o); cursor: ew-resize; } .h.e { top: calc(50% + var(--m)); right: var(--o); cursor: ew-resize; }
+  .x { position: absolute; left: 50%; bottom: calc(100% + 12px); transform: translateX(-50%); width: 28px; height: 28px;
+       border-radius: 50%; background: #c00; color: #fff; border: 2px solid #fff; font: bold 20px/24px Arial, sans-serif;
+       text-align: center; cursor: pointer; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); }
+  .box.xin .x { bottom: auto; top: 14px; }
+  .box.thin .h.n, .box.thin .h.s, .box.low .h.e, .box.low .h.w { display: none; }  /* a small box: corners only */  /* a box at the top of the page: its x inside it */
   .box .n { position: absolute; left: 2px; top: 2px; background: #e00; color: #fff; font-size: 13px; padding: 0 4px; }
   .box.sel .n { background: #06c; }
   #nonehere { position: absolute; inset: 0; background: rgba(120, 120, 120, .45); display: none; color: #fff;
-            font-size: 40px; font-weight: bold; align-items: center; justify-content: center; }
+              font-size: 40px; font-weight: bold; align-items: center; justify-content: center; text-align: center; }
   #status { font-size: 14px; color: #070; margin-left: 6px; }
-  @media (max-width: 760px) {  /* a phone: the page picture takes the whole width, the page list is the drop-down */
-    #list { display: none; } #wrap { padding: 0 4px 10px; } #top { position: static; padding: 6px; gap: 5px; }
-    button, select { font-size: 14px; padding: 7px 9px; } #title { font-size: 15px; width: 100%; }
-    #help { font-size: 13px; padding: 6px; } .box::before { inset: -18px; }
+
+  @media (max-width: 760px) {  /* a phone: the page picture takes the whole width, the buttons are at the bottom */
+    #list { display: none; }
+    #head { padding: 8px 12px 4px; } #title { font-size: 15px; }
+    #help { margin: 4px 12px; background: #fff; border: 1px solid #ccc; border-radius: 8px; padding: 10px 12px; }
+    #wrap { padding: 8px 14px 0; overflow-x: clip; }
+    body { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
+    #bar { position: fixed; left: 0; right: 0; bottom: 0; top: auto; flex-direction: column; gap: 6px; flex-wrap: nowrap;
+           border-bottom: 0; border-top: 1px solid #bbb; box-shadow: 0 -2px 8px rgba(0, 0, 0, .12);
+           padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); }
+    #bar.vv { top: 0; bottom: auto; right: auto; transform-origin: 0 0; }  /* kept at the bottom of the screen when zoomed */
+    #bar .row { display: flex; gap: 6px; width: 100%; }
+    #bar .nav button { width: 58px; height: 46px; padding: 0; font-size: 22px; flex: none; }
+    #bar .nav select { flex: 1; min-width: 0; height: 46px; font-size: 16px; padding: 0 8px; }
+    #bar .acts > button { flex: 1 1 0; min-width: 0; height: 54px; padding: 2px; font-size: 12px; display: flex;
+                          flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+    .long { display: none; } .short { display: inline; } .ic { font-size: 21px; line-height: 1; }
+    #bar #moreBtn { display: flex; }
+    #more { display: none; position: absolute; bottom: 100%; right: 6px; margin-bottom: 6px; background: #fff;
+            border: 1px solid #999; border-radius: 10px; padding: 8px; flex-direction: column; gap: 8px;
+            box-shadow: 0 2px 12px rgba(0, 0, 0, .25); }
+    #more.open { display: flex; }
+    #more button { height: 50px; font-size: 16px; text-align: left; }
+    #status { display: none; position: absolute; bottom: 100%; left: 6px; right: 6px; margin: 0 0 6px; background: #333;
+              color: #fff; padding: 10px 12px; border-radius: 8px; }
+    #status.show { display: block; }
+    .h { width: 26px; height: 26px; border-width: 3px; border-radius: 50%; --o: -15px; --m: -13px; }
+    .x { width: 42px; height: 42px; font-size: 28px; line-height: 37px; bottom: calc(100% + 20px); }
+    .box.xin .x { top: 22px; }
+    .box::before { inset: -18px; }
+    #nonehere { font-size: 26px; }
   }
 </style>
 </head>
 <body>
-<div id="top">
-  <span id="title"></span>
-  <button onclick="go(-1)">&larr; Previous page</button>
-  <select id="pick" onchange="show(+this.value)"></select>
-  <button onclick="go(1)">Next page &rarr;</button>
-  <span style="width:16px"></span>
-  <button id="drawBtn" onclick="toggleDraw()">Draw a new box</button>
-  <button onclick="delSel()">Delete the chosen box</button>
-  <button id="noBtn" onclick="toggleNo()">This page has none</button>
-  <button onclick="resetPage()">Put back the program's boxes</button>
-  <span style="width:16px"></span>
-  <button class="main" onclick="save()">Save (download regions_edited.json)</button>
-  <span id="status"></span>
-</div>
+<div id="head"><span id="title"></span><button id="helpBtn" onclick="toggleHelp()" title="Help">?</button></div>
 <div id="help"></div>
+<div id="bar">
+  <div class="row nav">
+    <button onclick="go(-1)" title="Previous page">&larr;<span class="long"> Previous page</span></button>
+    <select id="pick" onchange="show(+this.value)"></select>
+    <button onclick="go(1)" title="Next page"><span class="long">Next page </span>&rarr;</button>
+  </div>
+  <div class="row acts">
+    <button id="undoBtn" onclick="undo()" title="Undo (Ctrl+Z)"><span class="ic">&#8630;</span><span class="long"> Undo</span><span class="short">Undo</span></button>
+    <button id="redoBtn" onclick="redo()" title="Redo (Ctrl+Y)"><span class="ic">&#8631;</span><span class="long"> Redo</span><span class="short">Redo</span></button>
+    <button id="drawBtn" onclick="addBox()"><span class="ic">+</span><span class="long"> Draw a new box</span><span class="short">Add box</span></button>
+    <button onclick="delSel()"><span class="ic">&times;</span><span class="long"> Delete the chosen box</span><span class="short">Delete</span></button>
+    <div id="more">
+      <button id="noBtn" onclick="toggleNo()">This page has none</button>
+      <button onclick="resetPage()">Put back the program's boxes</button>
+    </div>
+    <button id="moreBtn" onclick="toggleMore()"><span class="ic">&#8943;</span><span class="short">More</span></button>
+    <button class="main" onclick="save()"><span class="ic short">&#8595;</span><span class="long">Save (download regions_edited.json)</span><span class="short">Save</span></button>
+    <span id="status"></span>
+  </div>
+</div>
 <div id="wrap">
   <div id="list"></div>
-  <div><div id="stage"><img id="img"><svg id="shapes"></svg><div id="nonehere">NONE ON THIS PAGE</div></div></div>
+  <div><div id="stage"><img id="img" alt=""><svg id="shapes"></svg><div id="nonehere">NONE ON THIS PAGE</div></div></div>
 </div>
 <script>
+const $ = id => document.getElementById(id);
 const P = window.PAGES || [];
 const PROJ = window.PROJECT || {name: 'the commentary', title: 'Areas to read'};
 const KEY = 'areas-editor:' + (PROJ.key || PROJ.title) + (PROJ.version ? ':' + PROJ.version : '');
-let cur = 0, sel = -1, drawing = false, scale = 1, fingers = 0, cancelGesture = null;
+const phone = () => matchMedia('(max-width: 760px)').matches;
+const fingerFirst = () => phone() || matchMedia('(pointer: coarse)').matches;
+let cur = 0, sel = -1, drawing = false, scale = 1, cancelGesture = null;
+
 // a second finger means the person is moving or zooming the page: whatever one finger began is dropped
-document.addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && ++fingers > 1 && cancelGesture) cancelGesture(); }, true);
-const lift = e => { if (e.pointerType === 'touch') fingers = Math.max(0, fingers - 1); };
+const touches = new Set();
+document.addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'touch') return;
+  if (e.isPrimary) touches.clear();
+  touches.add(e.pointerId);
+  if (touches.size > 1 && cancelGesture) cancelGesture();
+}, true);
+const lift = e => touches.delete(e.pointerId);
 document.addEventListener('pointerup', lift, true); document.addEventListener('pointercancel', lift, true);
+
 // the user's work so far, kept in the browser too, so closing the page loses nothing
 let ed = {};
 try { ed = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { ed = {}; }
-for (const p of P) if (p.edited && !ed[p.id]) ed[p.id] = {regions: p.regions.map(r => (r.poly ? {box: r.box.slice(), poly: r.poly.map(q => q.slice())} : {box: r.box.slice()})), none_here: p.none_here, edited: true};
+for (const p of P) if (p.edited && !ed[p.id]) ed[p.id] = {regions: p.regions.map(copyR), none_here: p.none_here, edited: true};
 
-document.getElementById('title').textContent = PROJ.title;
+$('title').textContent = PROJ.title;
 document.title = PROJ.title;
-document.getElementById('help').innerHTML =
-  'Red boxes are the parts the program reads as <b>' + PROJ.name + '</b>. Drag a box by its middle to move it, or by any edge or corner to make it bigger or ' +
-  'smaller (with a finger too). "Draw a new box", then drag on the page. ' +
-  'On a phone: one finger drags a box or scrolls, two fingers zoom. When you are done, ' +
-  'press <b>Save</b>: the browser downloads <b>regions_edited.json</b>. Leave it in your Downloads folder (the program ' +
-  'looks there) or put it in the folder of this page. Your work is also kept in this browser until you save.';
+$('help').innerHTML =
+  'Red boxes are the parts the program reads as <b>' + PROJ.name + '</b>. ' +
+  '<b>With a mouse:</b> drag a box by its middle to move it, or by any edge or corner to make it bigger or smaller. ' +
+  '"Draw a new box", then drag on the page. Delete removes the chosen box; Ctrl+Z undoes, Ctrl+Y redoes. ' +
+  '<b>On a phone:</b> tap a box to choose it. Then drag it with one finger, pull its round handles to resize it, or tap ' +
+  'its red &times; to delete it. "Add box" puts a new box in the middle of the screen: drag it into place. One finger ' +
+  'elsewhere scrolls, two fingers zoom. "More" has "This page has none" and "Put back the program\'s boxes". ' +
+  '<b>Undo</b> takes back any change. When you are done, press <b>Save</b>: the browser downloads ' +
+  '<b>regions_edited.json</b>. Leave it in your Downloads folder (the program looks there) or put it in the folder of ' +
+  'this page. Your work is also kept in this browser until you save.';
+if (phone()) $('help').classList.add('hide');
 
 function copyR(r) { return r.poly ? {box: r.box.slice(), poly: r.poly.map(q => q.slice())} : {box: r.box.slice()}; }
 function state(p) { return ed[p.id] || {regions: p.regions.map(copyR), none_here: p.none_here, edited: false}; }
-function touch(p) { const s = state(p); s.edited = true; ed[p.id] = s; localStorage.setItem(KEY, JSON.stringify(ed)); return s; }
+function keep() { localStorage.setItem(KEY, JSON.stringify(ed)); }
+function touch(p) { const s = state(p); s.edited = true; ed[p.id] = s; keep(); return s; }
+
+// ---- undo and redo: each change is the page's state before and after it ----
+let undoS = [], redoS = [];
+const clone = v => (v == null ? null : JSON.parse(JSON.stringify(v)));
+function record(id, before) {
+  const after = clone(ed[id]);
+  if (JSON.stringify(before) === JSON.stringify(after)) return;
+  undoS.push({id, before, after}); if (undoS.length > 300) undoS.shift();
+  redoS = []; updUndo();
+}
+function change(fn) {  // a change to the page shown, as one step to undo
+  const id = P[cur].id, before = clone(ed[id]);
+  fn(); keep(); record(id, before); draw(); buildList();
+}
+function putBack(id, v) {
+  if (v) ed[id] = clone(v); else delete ed[id];
+  keep();
+  const i = P.findIndex(p => p.id === id);
+  if (i !== cur) show(i); else { sel = -1; draw(); buildList(); }
+  updUndo();
+}
+function undo() { const h = undoS.pop(); if (!h) { say('Nothing to undo.'); return; } redoS.push(h); putBack(h.id, h.before); say('Undone.'); }
+function redo() { const h = redoS.pop(); if (!h) { say('Nothing to redo.'); return; } undoS.push(h); putBack(h.id, h.after); say('Done again.'); }
+function updUndo() { $('undoBtn').disabled = !undoS.length; $('redoBtn').disabled = !redoS.length; }
+
+let sayT = null;
+function say(msg) {
+  const st = $('status'); st.textContent = msg; st.classList.add('show');
+  clearTimeout(sayT); sayT = setTimeout(() => st.classList.remove('show'), 3500);
+}
 
 function buildList() {
-  const L = document.getElementById('list'), S = document.getElementById('pick');
+  const L = $('list'), S = $('pick');
   L.innerHTML = ''; S.innerHTML = '';
   P.forEach((p, i) => {
     const s = state(p);
@@ -122,40 +223,59 @@ function buildList() {
   const c = L.children[cur]; if (c) c.scrollIntoView({block: 'nearest'});
 }
 
+function picWidth() {
+  const w = document.documentElement.clientWidth;
+  return phone() ? w - 30 : Math.min(1000, w - 300);
+}
 function show(i) {
   if (i < 0 || i >= P.length) return;
-  cur = i; sel = -1;
-  const p = P[i], img = document.getElementById('img');
-  img.onload = () => { scale = img.width / p.w; draw(); };
+  cur = i; sel = -1; $('more').classList.remove('open');
+  if (drawing) toggleDraw();
+  const p = P[i], img = $('img');
+  img.style.width = picWidth() + 'px';
+  scale = picWidth() / p.w;
+  img.onload = () => draw();
   img.src = p.img;
-  img.style.width = (window.innerWidth <= 760 ? window.innerWidth - 12 : Math.min(1000, window.innerWidth - 300)) + 'px';
-  buildList();
+  draw(); buildList();
 }
 function go(d) { show(cur + d); }
+let lastW = document.documentElement.clientWidth;
+window.addEventListener('resize', () => {  // a phone turned on its side: the picture fits the new width
+  const w = document.documentElement.clientWidth;
+  if (w !== lastW) { lastW = w; $('img').style.width = picWidth() + 'px'; scale = picWidth() / P[cur].w; draw(); }
+  fitBar();
+});
 
+const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 function draw() {
-  const p = P[cur], s = state(p), st = document.getElementById('stage');
+  if (!P.length) return;
+  const p = P[cur], s = state(p), st = $('stage');
   st.querySelectorAll('.box').forEach(b => b.remove());
-  document.getElementById('nonehere').style.display = s.none_here ? 'flex' : 'none';
-  document.getElementById('noBtn').className = s.none_here ? 'on' : '';
-  document.getElementById('drawBtn').className = drawing ? 'on' : '';
+  $('nonehere').style.display = s.none_here ? 'flex' : 'none';
+  $('noBtn').className = s.none_here ? 'on' : '';
+  $('drawBtn').classList.toggle('on', drawing);
   drawShapes();
   s.regions.forEach((r, k) => {
     const b = document.createElement('div');
-    b.className = 'box' + (r.poly ? ' shape' : '') + (k === sel ? ' sel' : '');
+    b.className = 'box' + (r.poly ? ' shape' : '') + (k === sel ? ' sel' : '') + (k === sel && r.box[1] * scale < 70 ? ' xin' : '');
     place(b, r.box);
-    b.innerHTML = '<span class="n">' + (k + 1) + '</span>' + ['nw', 'ne', 'sw', 'se'].map(c => '<div class="h ' + c + '"></div>').join('');
-    // any edge or corner resizes, the middle moves; no need to choose the box first
-    b.onpointermove = e => { if (!drawing && e.pointerType === 'mouse') b.style.cursor = CURSORS[edgeAt(e, b)]; };
-    b.onpointerdown = e => startDrag(e, k, edgeAt(e, b));
+    const room = phone() ? 110 : 50;  // too small for a handle in the middle of each side too
+    if ((r.box[2] - r.box[0]) * scale < room) b.classList.add('thin');
+    if ((r.box[3] - r.box[1]) * scale < room) b.classList.add('low');
+    b.innerHTML = '<span class="n">' + (k + 1) + '</span>' + (k !== sel ? '' :
+      HANDLES.map(c => '<div class="h ' + c + '" data-h="' + c + '"></div>').join('') + '<div class="x" title="Delete this box">&times;</div>');
+    b.onpointermove = e => { if (!drawing && e.pointerType === 'mouse') b.style.cursor = CURSORS[e.target.dataset.h || edgeAt(e, b)]; };
+    b.onpointerdown = e => boxDown(e, k, b);
+    const x = b.querySelector('.x');
+    if (x) x.onpointerdown = e => { e.preventDefault(); e.stopPropagation(); onTap(e, delSel); };
     st.appendChild(b);
   });
 }
 const CURSORS = {move: 'move', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize',
                  nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize'};
 function edgeAt(e, el) {
-  // which edge the mouse is on: within 12 px of it, inside or just outside the box
-  const r = el.getBoundingClientRect(), m = e.pointerType === 'mouse' ? 12 : 22;  // a finger needs a wider edge
+  // which edge the pointer is on: within 12 px of it (a finger: 22), inside or just outside the box
+  const r = el.getBoundingClientRect(), m = e.pointerType === 'mouse' ? 12 : 22;
   let h = '';
   if (e.clientY - r.top < m) h += 'n'; else if (r.bottom - e.clientY < m) h += 's';
   if (e.clientX - r.left < m) h += 'w'; else if (r.right - e.clientX < m) h += 'e';
@@ -166,76 +286,178 @@ function place(el, box) {
   el.style.width = (box[2] - box[0]) * scale + 'px'; el.style.height = (box[3] - box[1]) * scale + 'px';
 }
 
+// a tap: the finger goes up where it came down, with no second finger and no scrolling between
+function onTap(e, fn) {
+  const id = e.pointerId, x0 = e.clientX, y0 = e.clientY; let ok = true;
+  const mv = ev => { if (ev.pointerId === id && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) ok = false; };
+  const cg = () => { ok = false; };
+  const end = ev => {
+    if (ev.pointerId !== id) return;
+    document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', end);
+    document.removeEventListener('pointercancel', end); if (cancelGesture === cg) cancelGesture = null;
+    if (ok && ev.type === 'pointerup') fn();
+  };
+  cancelGesture = cg;
+  document.addEventListener('pointermove', mv); document.addEventListener('pointerup', end);
+  document.addEventListener('pointercancel', end);
+}
+
+function boxDown(e, k, b) {
+  if (drawing) return;  // the stage draws the new box
+  if (e.pointerType !== 'mouse' && k !== sel) {  // a finger on a box not chosen: a tap chooses it, a drag scrolls
+    e.stopPropagation();
+    onTap(e, () => { sel = k; draw(); });
+    return;
+  }
+  startDrag(e, k, e.target.dataset.h || edgeAt(e, b));
+}
+
 function startDrag(e, k, how) {
-  if (drawing) return;
   e.preventDefault(); e.stopPropagation();
-  sel = k; const p = P[cur], s = touch(p), r = s.regions[k], b0 = r.box.slice(), q0 = r.poly ? r.poly.map(q => q.slice()) : null, x0 = e.clientX, y0 = e.clientY;
-  draw();
-  const el = document.getElementById('stage').querySelectorAll('.box')[k];
+  const p = P[cur], id = p.id, before = clone(ed[id]), r0 = state(p).regions[k];
+  const b0 = r0.box.slice(), q0 = r0.poly ? r0.poly.map(q => q.slice()) : null, x0 = e.clientX, y0 = e.clientY, pid = e.pointerId;
+  if (sel !== k) { sel = k; draw(); }
+  const el = $('stage').querySelectorAll('.box')[k];
+  let r = null;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const move = ev => {
-    const dx = (ev.clientX - x0) / scale, dy = (ev.clientY - y0) / scale, b = b0.slice();
-    if (how === 'move') { b[0] += dx; b[2] += dx; b[1] += dy; b[3] += dy; }
-    if (how.includes('n')) b[1] += dy; if (how.includes('s') && how !== 'move') b[3] += dy;
-    if (how.includes('w')) b[0] += dx; if (how.includes('e') && how !== 'move') b[2] += dx;
+    if (ev.pointerId !== pid) return;
+    if (!r) {  // a small slip of the finger is not a change
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+      r = touch(p).regions[k];
+    }
+    let dx = (ev.clientX - x0) / scale, dy = (ev.clientY - y0) / scale; const b = b0.slice();
+    if (how === 'move') {
+      dx = clamp(dx, -b0[0], p.w - b0[2]); dy = clamp(dy, -b0[1], p.h - b0[3]);
+      b[0] += dx; b[2] += dx; b[1] += dy; b[3] += dy;
+    } else {
+      if (how.includes('n')) b[1] = clamp(b[1] + dy, 0, p.h); if (how.includes('s')) b[3] = clamp(b[3] + dy, 0, p.h);
+      if (how.includes('w')) b[0] = clamp(b[0] + dx, 0, p.w); if (how.includes('e')) b[2] = clamp(b[2] + dx, 0, p.w);
+    }
     r.box = [Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3])].map(Math.round);
-    if (q0) {  // a drawn shape moves and stretches with its box
+    if (q0) {  // a traced shape moves and stretches with its box
       const fx = (r.box[2] - r.box[0]) / Math.max(1, b0[2] - b0[0]), fy = (r.box[3] - r.box[1]) / Math.max(1, b0[3] - b0[1]);
       r.poly = q0.map(([x, y]) => [Math.round(r.box[0] + (x - b0[0]) * fx), Math.round(r.box[1] + (y - b0[1]) * fy)]);
       drawShapes();
     }
     place(el, r.box);
   };
-  cancelGesture = () => { r.box = b0.slice(); if (q0) r.poly = q0; up(); draw(); };
-  const up = () => { cancelGesture = null; document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
-                     document.removeEventListener('pointercancel', up); localStorage.setItem(KEY, JSON.stringify(ed)); buildList(); };
+  const finish = keepIt => {
+    cancelGesture = null;
+    document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
+    document.removeEventListener('pointercancel', up);
+    if (!r) return;
+    if (keepIt) { keep(); record(id, before); } else { if (before) ed[id] = before; else delete ed[id]; keep(); }
+    draw(); buildList();
+  };
+  const up = ev => { if (ev.pointerId === pid) finish(ev.type === 'pointerup'); };
+  cancelGesture = () => finish(false);  // a second finger: the box goes back, the page zooms
   document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
   document.addEventListener('pointercancel', up);
 }
 
-document.getElementById('stage').addEventListener('pointerdown', e => {
-  if (!drawing) { if (e.target.id === 'img' || e.target.id === 'nonehere') { sel = -1; draw(); } return; }
+$('stage').addEventListener('pointerdown', e => {
+  if (!drawing) {
+    if (e.target.id !== 'img' && e.target.id !== 'nonehere' && e.target.id !== 'stage') return;
+    if (e.pointerType === 'mouse') { if (sel >= 0) { sel = -1; draw(); } }
+    else onTap(e, () => { if (sel >= 0) { sel = -1; draw(); } });  // a tap off the boxes lets go of the chosen one
+    return;
+  }
   e.preventDefault();
-  const st = document.getElementById('stage').getBoundingClientRect();
+  const st = $('stage').getBoundingClientRect(), p = P[cur], id = p.id, before = clone(ed[id]);
   const x0 = (e.clientX - st.left) / scale, y0 = (e.clientY - st.top) / scale;
-  const s = touch(P[cur]); s.none_here = false;
+  const s = touch(p); s.none_here = false;
   s.regions.push({box: [x0, y0, x0 + 1, y0 + 1]}); sel = s.regions.length - 1; draw();
-  const r = s.regions[sel], el = document.getElementById('stage').querySelectorAll('.box')[sel];
+  const r = s.regions[sel], el = $('stage').querySelectorAll('.box')[sel];
   const move = ev => {
-    const x = (ev.clientX - st.left) / scale, y = (ev.clientY - st.top) / scale;
+    const x = Math.max(0, Math.min(p.w, (ev.clientX - st.left) / scale)), y = Math.max(0, Math.min(p.h, (ev.clientY - st.top) / scale));
     r.box = [Math.min(x0, x), Math.min(y0, y), Math.max(x0, x), Math.max(y0, y)].map(Math.round); place(el, r.box);
   };
   const up = () => {
+    cancelGesture = null;
     document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
     document.removeEventListener('pointercancel', up);
-    if (r.box[2] - r.box[0] < 20 || r.box[3] - r.box[1] < 20) { s.regions.splice(sel, 1); sel = -1; }
-    drawing = false; document.getElementById('stage').classList.remove('drawing'); localStorage.setItem(KEY, JSON.stringify(ed)); draw(); buildList();
+    if (r.box[2] - r.box[0] < 20 || r.box[3] - r.box[1] < 20) {  // nothing drawn: nothing changed
+      sel = -1; if (before) ed[id] = before; else delete ed[id];
+    }
+    keep(); record(id, before);
+    toggleDraw(); buildList();
   };
+  cancelGesture = () => { r.box = [0, 0, 0, 0]; up(); };
   document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
   document.addEventListener('pointercancel', up);
 });
 
 function drawShapes() {
-  const p = P[cur], s = state(p), svg = document.getElementById('shapes'), img = document.getElementById('img');
-  svg.setAttribute('width', img.width); svg.setAttribute('height', img.height);
+  const p = P[cur], s = state(p), svg = $('shapes');
+  svg.setAttribute('width', Math.round(p.w * scale)); svg.setAttribute('height', Math.round(p.h * scale));
   svg.innerHTML = s.regions.map((r, k) => r.poly ? '<polygon points="' + r.poly.map(([x, y]) => x * scale + ',' + y * scale).join(' ') +
     '" fill="' + (k === sel ? 'rgba(0,100,255,.15)' : 'rgba(255,0,0,.12)') + '" stroke="' + (k === sel ? '#06c' : '#e00') + '" stroke-width="3"/>' : '').join('');
 }
-function toggleDraw() { drawing = !drawing; document.getElementById('stage').classList.toggle('drawing', drawing); draw(); }
+function toggleDraw() { drawing = !drawing; $('stage').classList.toggle('drawing', drawing); draw(); }
+
+function addBox() {
+  // with a mouse: drag the new box on the page; with a finger: a box in the middle of what is on the screen
+  if (!fingerFirst()) { toggleDraw(); if (drawing) say('Drag on the page to draw the new box.'); return; }
+  const p = P[cur], im = $('img').getBoundingClientRect(), vv = window.visualViewport, bar = $('bar').getBoundingClientRect();
+  let vl = 0, vt = 0, vw = window.innerWidth, vh = window.innerHeight;
+  if (vv) { vl = vv.offsetLeft; vt = vv.offsetTop; vw = vv.width; vh = vv.height; }
+  let vb = vt + vh;
+  if (phone()) vb = Math.min(vb, bar.top); else vt = Math.max(vt, bar.bottom);
+  const L = Math.max(im.left, vl), T = Math.max(im.top, vt), R = Math.min(im.right, vl + vw), B = Math.min(im.bottom, vb);
+  if (R - L < 30 || B - T < 30) { say('Scroll to the page first.'); return; }
+  const cx = ((L + R) / 2 - im.left) / scale, cy = ((T + B) / 2 - im.top) / scale;
+  const w = Math.min(p.w * 0.4, (R - L) * 0.6 / scale), h = Math.min(p.h * 0.12, (B - T) * 0.4 / scale);
+  change(() => {
+    const s = touch(p); s.none_here = false;
+    s.regions.push({box: [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2].map(Math.round)}); sel = s.regions.length - 1;
+  });
+  say('New box: drag it into place, and pull its handles to size it.');
+}
 function delSel() {
-  if (sel < 0) { alert('First click a box to choose it.'); return; }
-  const s = touch(P[cur]); s.regions.splice(sel, 1); sel = -1;
-  localStorage.setItem(KEY, JSON.stringify(ed)); draw(); buildList();
+  if (sel < 0) { say(fingerFirst() ? 'First tap a box to choose it.' : 'First click a box to choose it.'); return; }
+  change(() => { touch(P[cur]).regions.splice(sel, 1); sel = -1; });
+  say('Box deleted. Undo brings it back.');
 }
-function toggleNo() { const s = touch(P[cur]); s.none_here = !s.none_here; if (s.none_here) s.regions = []; localStorage.setItem(KEY, JSON.stringify(ed)); draw(); buildList(); }
+function toggleNo() {
+  $('more').classList.remove('open');
+  change(() => { const s = touch(P[cur]); s.none_here = !s.none_here; if (s.none_here) s.regions = []; sel = -1; });
+}
 function resetPage() {
-  if (!confirm('Put back the program\'s own boxes on this page?')) return;
-  delete ed[P[cur].id]; localStorage.setItem(KEY, JSON.stringify(ed)); sel = -1; draw(); buildList();
+  $('more').classList.remove('open');
+  if (!ed[P[cur].id]) { say('This page already has the program\'s boxes.'); return; }
+  change(() => { delete ed[P[cur].id]; sel = -1; });
+  say('The program\'s boxes are back. Undo brings yours back.');
 }
+function toggleMore() { $('more').classList.toggle('open'); }
+function toggleHelp() { $('help').classList.toggle('hide'); }
+document.addEventListener('pointerdown', e => {  // a tap anywhere else closes the More menu
+  if (!e.target.closest('#more') && !e.target.closest('#moreBtn')) $('more').classList.remove('open');
+});
+
 document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+    else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); }
+    return;
+  }
   if (e.key === 'Delete' || e.key === 'Backspace') { if (sel >= 0) { e.preventDefault(); delSel(); } }
+  if (e.key === 'Escape') { if (drawing) toggleDraw(); else if (sel >= 0) { sel = -1; draw(); } }
   if (e.key === 'ArrowRight' && e.target.tagName !== 'SELECT') go(1);
   if (e.key === 'ArrowLeft' && e.target.tagName !== 'SELECT') go(-1);
 });
+
+// on a phone the bar stays at the bottom of the screen, at its own size, even when the page is zoomed with two fingers
+function fitBar() {
+  const bar = $('bar'), vv = window.visualViewport;
+  if (!phone() || !vv) { bar.classList.remove('vv'); bar.style.transform = bar.style.width = ''; return; }
+  const s = vv.scale || 1;
+  bar.classList.add('vv'); bar.style.width = vv.width * s + 'px';
+  const h = bar.offsetHeight / s;
+  bar.style.transform = 'translate(' + vv.offsetLeft + 'px,' + (vv.offsetTop + vv.height - h) + 'px) scale(' + 1 / s + ')';
+}
+if (window.visualViewport) { visualViewport.addEventListener('resize', fitBar); visualViewport.addEventListener('scroll', fitBar); }
 
 function save() {
   const out = {about: 'Areas drawn in editor.html (page pixels: left, top, right, bottom). Only pages changed are here.',
@@ -248,8 +470,9 @@ function save() {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], {type: 'application/json'}));
   a.download = 'regions_edited.json'; a.click();
-  document.getElementById('status').textContent = 'Saved ' + Object.keys(out.pages).length + ' changed page(s) to your Downloads.';
+  say('Saved ' + Object.keys(out.pages).length + ' changed page(s) to your Downloads.');
 }
+updUndo(); fitBar();
 show(0);
 </script>
 </body>
