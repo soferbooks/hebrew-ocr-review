@@ -42,7 +42,7 @@ which engine.
 |---|---|---|
 | Tesseract 5 | [tesseract-ocr](https://github.com/tesseract-ocr/tesseract) and a Hebrew model, e.g. `heb` from [tessdata_best](https://github.com/tesseract-ocr/tessdata_best); `pip install pytesseract` in its Python | Apache-2.0 |
 | Tesseract, Rashi script | Dicta's **DictaRashi** model: get it [from Dicta](https://github.com/Dicta-Israel-Center-for-Text-Analysis/dicta_ocr), under Dicta's own terms (CC BY-NC 4.0; Dicta gives a free licence for commercial use on request). It is not included or redistributed here. | Dicta's terms |
-| Kraken | [Kraken](https://github.com/mittagessen/kraken) 7 (`pip install kraken`) and a Hebrew recognition model of your choice. Check that model's own licence. | Kraken: Apache-2.0 |
+| Kraken | [Kraken](https://github.com/mittagessen/kraken) 7 (`pip install kraken`) and a recognition model that reads Hebrew. We use "PP-OCRv6 (medium) multilingual handwritten and printed text recognition model" by Benjamin Kiessling (ALMAnaCH, Inria Paris): `medium.safetensors` from [Zenodo record 21788410](https://zenodo.org/records/21788410); 44 languages in 10 scripts, Hebrew among them. | Kraken and that model: Apache-2.0 |
 | Paddle | [paddleocr-hebrew](https://github.com/RivoksLab/paddleocr-hebrew) (`pip install paddleocr-hebrew`) and its line recognizer models | Apache-2.0 (fine-tuned from PaddleOCR, Apache-2.0) |
 | The sentence | A BERT-like masked language model, run with `torch` and `transformers`. For rabbinic Hebrew, Dicta's [BEREL 3.0](https://huggingface.co/dicta-il/BEREL_3.0) works well. | BEREL: Apache-2.0 |
 
