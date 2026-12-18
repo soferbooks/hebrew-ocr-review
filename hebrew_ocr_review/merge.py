@@ -18,7 +18,8 @@
    is not merely look-alike letters of it, and is a form of the same word, it is kept (another version, not a fault).
 
 Output: work/words.json (every word: its choice, confidence, how it was decided, every source's reading, where it is
-on the pages), text.txt, doubts.tsv, doubts_to_check.txt.
+on the pages), text.txt, doubts.tsv, doubts_to_check.txt.  Notes in smaller letters (notes.py): each word's letter
+size, the notes of the project's notes file marked, text.txt with them between <small> and </small>, notes_found.tsv.
 """
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ import subprocess
 import sys
 from collections import Counter, defaultdict
 
+from . import notes as N
 from . import vote as V
 from .ocr import readings
 
@@ -269,6 +271,26 @@ def apply_settled(pr, words_out, log=print):
     return used
 
 
+def write_text(pr, words_out, marked):
+    """text.txt: the words, a line for each sentence; the notes between <small> and </small> (notes.py)."""
+    open(os.path.join(pr.folder, "text.txt"), "w", encoding="utf8", newline="\n").write(
+        re.sub(r"([:.](?:</small>)?) ", "\\1\n", " ".join(N.text_words(words_out, marked))) + "\n")
+
+
+def notes_again(pr, log=print):
+    """Only the notes (after notes.json was changed): words.json's sizes and notes, text.txt, notes_found.tsv."""
+    f = os.path.join(pr.work, "words.json")
+    W = json.load(open(f, encoding="utf8"))
+    if any(w.get("size", "none") == "none" for w in W["words"][:50]):
+        N.measure(pr, W["words"], log)
+    W["notes"] = N.mark(pr, W["words"], log)
+    json.dump(W, open(f, "w", encoding="utf8"), ensure_ascii=False)
+    write_text(pr, W["words"], W["notes"])
+    runs = N.write_found(pr, W["words"], W["notes"])
+    log(f"{len(runs)} runs of smaller letters in notes_found.tsv")
+    return W["notes"]
+
+
 # ---------------------------------------------------------------- main
 def run(pr, pages, log=print):
     work = pr.work
@@ -440,12 +462,14 @@ def run(pr, pages, log=print):
     if settled:
         HOW["settled by hand"] = settled
     final = [x for r in words_out for x in r["word"].split()]
+    N.measure(pr, words_out, log)
+    marked = N.mark(pr, words_out, log)
     json.dump({"project": pr["key"], "left_out": left_out, "weights": weights, "strengths": V.strengths(model, 12),
                "lookalikes": sorted("/".join(sorted(p)) for p in looks), "sure": SURE, "flag": FLAG,
-               "title_line": title_line, "decided_by": dict(HOW), "words": words_out},
+               "title_line": title_line, "decided_by": dict(HOW), "notes": marked, "words": words_out},
               open(os.path.join(work, "words.json"), "w", encoding="utf8"), ensure_ascii=False)
-    open(os.path.join(pr.folder, "text.txt"), "w", encoding="utf8", newline="\n").write(
-        re.sub(r"([:.]) ", "\\1\n", " ".join(final)) + "\n")
+    write_text(pr, words_out, marked)
+    N.write_found(pr, words_out, marked)
     doubts = [r for r in words_out if r["doubt"]]
     with open(os.path.join(pr.folder, "doubts.tsv"), "w", encoding="utf8", newline="\n") as f:
         f.write("n\tword_no\tchosen\tconfidence\toptions\tfrom\tline\treadings\n")

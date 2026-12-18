@@ -56,6 +56,9 @@
   #text span.flag { border-bottom: 2px solid #d33; cursor: pointer; }
   #text span.done { border-bottom: 2px solid #2a2; }
   #text span.cur { background: #ffe066; }
+  #text span.note { font-size: 80%; color: #1b4f8a; }
+  #text span.note-start::before { content: "[" attr(data-label) ": "; font-family: Arial, sans-serif; font-size: 11px; color: #1b4f8a; }
+  #text span.note-end::after { content: " ]"; font-family: Arial, sans-serif; font-size: 11px; color: #1b4f8a; }
   #text p { margin: 0 0 10px; }
   .pic { margin-bottom: 12px; }
   .pic .lab { font-size: 14px; color: #555; margin-bottom: 3px; }
@@ -122,7 +125,7 @@
         <kbd>T</kbd> type a correction &nbsp; <kbd>Delete</kbd> no word here &nbsp; <kbd>N</kbd>/<kbd>&darr;</kbd> next unsure word
         &nbsp; <kbd>&uarr;</kbd> previous &nbsp; <kbd>Ctrl</kbd>+<kbd>S</kbd> save</p>
     </div>
-    <div class="panel" id="textPanel"><h2>The text as it now stands. Red underline: unsure; green: answered; <span id="filledKey"></span></h2><div id="text"></div></div>
+    <div class="panel" id="textPanel"><h2>The text as it now stands. Red underline: unsure; green: answered; <span style="color:#1b4f8a;font-size:80%">small and blue: a note in smaller letters, not the author's own words;</span> <span id="filledKey"></span></h2><div id="text"></div></div>
   </div>
   <div class="panel" id="pagePanel">
     <button id="closePage" onclick="openPage(false)">Close &times;</button>
@@ -169,6 +172,13 @@ function init() {
 function buildText() {
   const T = document.getElementById('text'), flagAt = {}, vil = new Set(D.filled || []);
   ITEMS.forEach((it, i) => flagAt[it.k] = i);
+  // notes in smaller letters (a gloss, an editor's addition): smaller and blue, their start and end marked
+  const noteOf = {}, noteStart = {}, noteEnd = {};
+  (D.notes || []).forEach(nt => nt.parts.forEach(([a, b], j) => {
+    for (let k = a; k <= b; k++) noteOf[k] = nt;
+    noteStart[a] = nt.kind + (nt.parts.length > 1 ? ' ' + (j + 1) + '/' + nt.parts.length : '');
+    noteEnd[b] = true;
+  }));
   T.innerHTML = '';
   let p = document.createElement('p');
   D.text.forEach((w, k) => {
@@ -178,6 +188,10 @@ function buildText() {
     s.id = 'w' + k;
     s.textContent = i !== undefined && ans[ITEMS[i].id] ? (ans[ITEMS[i].id].answer || '∅') : (w || '∅');
     if (vil.has(k)) s.className = 'vil';
+    if (noteOf[k]) {
+      s.className += ' note' + (noteStart[k] ? ' note-start' : '') + (noteEnd[k] ? ' note-end' : '');
+      if (noteStart[k]) s.dataset.label = noteStart[k];
+    }
     if (i !== undefined) { s.className += ans[ITEMS[i].id] ? ' flag done' : ' flag'; s.onclick = () => show(i); }
     p.appendChild(s); p.appendChild(document.createTextNode(' '));
     if (/:$/.test(w)) { T.appendChild(p); p = document.createElement('p'); }
@@ -190,7 +204,7 @@ function markText() {
   if (!s) return;
   const a = ans[it.id];
   s.textContent = a ? (a.answer || '∅') : (it.word || '∅');
-  s.className = 'flag cur' + (a ? ' done' : '') + ((D.filled || []).includes(it.k) ? ' vil' : '');
+  s.className = s.className.replace(/\b(flag|cur|done|vil)\b/g, '').trim() + ' flag cur' + (a ? ' done' : '') + ((D.filled || []).includes(it.k) ? ' vil' : '');
   const T = document.getElementById('textPanel');      // (scroll the text panel only, not the whole page)
   T.scrollTop = s.offsetTop - T.offsetTop - T.clientHeight / 2;
 }
@@ -202,7 +216,7 @@ function show(i) {
   const it = ITEMS[cur], a = ans[it.id];
   document.getElementById('where').textContent = 'Word ' + it.n + ' of ' + ITEMS.length +
     ' - our program is ' + Math.round(it.conf * 100) + '% sure of its choice' +
-    (it.filled ? ' (' + it.filled + ')' : '');
+    (it.filled ? ' (' + it.filled + ')' : '') + (it.note ? ' - in a note (' + it.note + '), not the author\'s own words' : '');
   const P = document.getElementById('pics'); P.innerHTML = '';
   it.pictures.forEach(pc => {
     const d = document.createElement('div'); d.className = 'pic';

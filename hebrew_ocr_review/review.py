@@ -104,6 +104,7 @@ def package(pr, log=print):
     for n, w in enumerate(flagged):
         filled = w.get("from", "") if w.get("from", "").startswith("from ") else ""
         it = {"n": n + 1, "k": w["k"], "id": f"{w['line']}|{w['k']}|{w['vote_choice']}", "line": w["line"],
+              "note": w.get("note_kind") or "",
               "vote_choice": w["vote_choice"], "word": w["word"], "conf": w["conf"],
               "options": [[f, p] for f, p in w["options"].items()], "filled": filled,
               "readings": [[names.get(s, s), r[0], r[1], r[2] if len(r) > 2 else None] for s, r in w["readings"].items()],
@@ -155,6 +156,8 @@ def package(pr, log=print):
             "filled_key": (f"blue: not read in {base.get('label', base['key'])} here, so taken from another printing."
                            if base is not pr.anchor or len(pr["printings"]) > 1 else ""),
             "text": [w["word"] for w in words], "items": items,
+            # (notes in smaller letters, notes.py: shown as notes in the text; each part [first word, last word])
+            "notes": W.get("notes", []),
             "filled": [w["k"] for w in words if w.get("from", "").startswith("from ")],
             # (a page of a printing whose pictures are not shown is never sent, not even its boxes)
             "pages": pages, "edited_pages": {pid: v for pid, v in edited.items() if index.get(pid) in shown_keys},

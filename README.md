@@ -26,7 +26,15 @@ on a review page that also works offline and on a phone.
    - Where the vote is not sure, a language model scores how well each reading fits its sentence.
    - Where all the base printing's readers agree on a different form of the same word, that reading is kept as
      another version of the text, not as a fault.
-5. **Review.** `review/review.html` shows each word in doubt with close-ups from each printing, the program's
+5. **Notes in smaller letters.** A gloss or an editor's addition printed in smaller letters inside the text (a הג"ה,
+   a bracketed source reference) stays in the text at its place but is marked as a note. The program measures every
+   word's letters against its page's and lists the runs of smaller letters in `notes_found.tsv`, for a person (or a
+   program of your own) to check. The notes themselves are given in a notes file: each note is one or more parts,
+   each from a word to a word, given by a point in each on the base printing's page, so a note keeps its place when
+   the text is made again. In `text.txt` a note is between `<small>` and `</small>` (the form Sefaria uses for the
+   Rema's הגה); a note printed in pieces (a gloss beside the text that goes on in the next column) is given whole at
+   its first part. The review page shows notes smaller and in blue.
+6. **Review.** `review/review.html` shows each word in doubt with close-ups from each printing, the program's
    choices, and the text around it. Keys: 1-4 choose, Enter accept, T type, Delete no word. The page can download
    itself as a zip to work offline. Your answers come back with `apply` and are used on the next run, and each
    answered line is saved as a training pair (`learning/line_pairs`: a line picture and its text).
@@ -68,6 +76,10 @@ Everything about one book is in its project file, not in the code. See `examples
     from the fill printings, and a place where the anchor's readers clearly read another word goes to the review)
 - `engines`: the Python and model of each engine family (`tess`, `kraken`, `paddle`).
 - `context`: the Python and model folder of the language model. Leave it out to decide by the vote alone.
+- `notes`: `{"file": "notes.json"}`, the notes in smaller letters (above):
+  `{"notes": [{"kind": "gloss", "parts": [{"from": [page id, x, y], "to": [page id, x, y]}, ...]}]}`;
+  optionally `"smaller"` (default 0.88): below what share of the page's usual letter height a line is listed in
+  `notes_found.tsv`.
 - `decide`: how sure the program must be before it decides without the sentence (`sure`), and below what a word is
   listed for review (`flag`, and `flag_sentence` where the sentence decided).
 
@@ -80,6 +92,7 @@ python -m hebrew_ocr_review ocr    project.json
 python -m hebrew_ocr_review text   project.json   # -> text.txt, doubts.tsv, doubts_to_check.txt, work/words.json
 python -m hebrew_ocr_review review project.json   # -> review/review.html
 python -m hebrew_ocr_review apply  project.json [answers.json]   # then "text" again
+python -m hebrew_ocr_review notes  project.json   # after changing the notes file: text.txt and words.json again
 ```
 
 On a website, the same review page can send its answers to an address instead of downloading them
