@@ -12,7 +12,8 @@ Modes (the printing's "areas" in the project file):
   file     the areas come from a file made by another program ("file": {page id: [{"box": [l, t, r, b], "note": ..., "poly": ...}]},
            in pixels of the page pictures, in reading order; a region may also have "poly": [[x, y], ...], a traced shape
            inside its box: only what is inside the shape is read): for a layout this program does not find by itself.
-           With "columns": false they are used as they are (not cut into columns or joined).
+           With "columns": false they are used as they are (not cut into columns or joined), and so are the user's own
+                    boxes on those pages: in the order given, with no overlap settled (the file gives them clean).
   manual   nothing is found: the areas are drawn in the editor.
 Then the user's own boxes (regions_edited*.json, from the editor or the review page) replace the program's on each
 page they changed; every area is cut into its columns and overlaps are settled (columns.py).
@@ -389,9 +390,9 @@ def merge(auto, edited):
 
 def columns_only(pr, final, keep=()):
     """Each page's areas -> one box per column (columns.py); pages in keep (boxes from an areas file that are columns
-    already, in reading order) and pages changed by hand are left as they are."""
+    already, in reading order; their hand-drawn boxes too) are left as they are."""
     for pid, f in final.items():
-        if not f["regions"] or (pid in keep and not f["edited"]):
+        if not f["regions"] or pid in keep:       # (columns: false: the user's boxes too are used as drawn, in his order)
             continue
         gray = np.array(Image.open(os.path.join(pr.work, "pages", pid + ".png")).convert("L"))
         shapes = [r for r in f["regions"] if r.get("poly")]      # a traced shape is read as drawn: never split or joined
