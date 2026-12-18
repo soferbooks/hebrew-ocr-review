@@ -107,7 +107,7 @@ def segment(gray, box):
     runs = split
     out = []
     for b, e, cut in runs:
-        if e - b < 0.45 * hm:
+        if e - b < 0.45 * hm or e - b < 0.3 * med:     # (a printed rule, a speck: no line of letters)
             continue
         cols = np.where(ink[b:e].sum(0) > 0)[0]
         if len(cols) == 0:
