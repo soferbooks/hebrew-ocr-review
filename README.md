@@ -13,6 +13,8 @@ on a review page that also works offline and on a phone.
    its columns, so two columns side by side are never read as one line. You can change any box in `editor.html`, and
    your boxes are used from then on.
 3. **Lines and OCR.** Each area is cut into lines, and every engine reads every line. Only new lines are read again.
+   Where a print is set so tight that the letters of one line reach the next, the lines are cut at the distance at
+   which the rows of ink repeat.
 4. **The text.** One printing gives the order of the text (the "anchor"). The other printings are found in it word by
    word. One printing is the text (the "base"), and the others correct it and fill its gaps. A printing can also be set
    to vote only, without its pictures ever being shown.
@@ -54,7 +56,8 @@ Everything about one book is in its project file, not in the code. See `examples
 
 - `printings`: each one has `pdf` + `pages`, or `images` (a folder). Each also has:
   - `engines`
-  - `areas`: `heading`, `match` or `manual`
+  - `areas`: `heading`, `match`, `file` or `manual` (`file`: boxes found by a program of your own for a layout this
+    one does not find, in reading order; with `"columns": false` they are used as they are)
   - `role`: `anchor`, `base`, `fill` or `vote`
   - optionally `text_layer` (the PDF's own text is one more reader)
   - optionally `show_pictures: false` (its pictures never go into the review package)

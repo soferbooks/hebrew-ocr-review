@@ -156,3 +156,29 @@ def test_an_anchor_that_only_votes(tmp_path):
     data = json.load(open(tmp_path / "review" / "data.json", encoding="utf8"))
     assert all(pc["printing"] != "Printing A" for it in data["items"] for pc in it["pictures"])
     assert not any(p["id"].startswith("A_") for p in data["pages"])
+
+
+def test_lines_set_tight_are_cut_apart():
+    """SYNTHETIC TEST FIXTURE - not a real text: 12 lines whose letters touch the next line (no white row between
+    most of them) are still cut into 12 lines of an ordinary height."""
+    a = np.full((900, 800), 255, np.uint8)
+    for i in range(12):
+        y = 40 + i * 60
+        a[y + 12:y + 48, 50:750] = 0                 # the line's letters
+        a[y + 48:y + 62, 100:110] = 0                # a descender reaching into the next line
+        a[y + 48:y + 62, 400:405] = 0
+    got = ocr.segment(a, [0, 0, 800, 900])
+    assert len(got) == 12
+    assert not any(g[4] for g in got)               # none taken for a line of larger letters
+    assert max(g[3] - g[1] for g in got) < 90
+
+
+def test_areas_from_a_file_kept_as_given(tmp_path):
+    """SYNTHETIC TEST FIXTURE - not a real text: areas given in a file, with "columns": false, are used as they are."""
+    pr = make_project(tmp_path)
+    boxes = [[60, 100, 700, 300], [60, 300, 700, 600]]
+    (tmp_path / "found.json").write_text(json.dumps({"A_1": [{"box": b} for b in boxes]}), encoding="utf8")
+    pr["printings"][0]["areas"] = {"mode": "file", "file": "found.json", "columns": False}
+    pages = make_pages(pr, lambda *a: None)
+    final, _ = areas.run(pr, pages, lambda *a: None)
+    assert [r["box"] for r in final["A_1"]["regions"]] == boxes

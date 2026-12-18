@@ -22,6 +22,27 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+def line_pitch(prof):
+    """The distance between lines in an area (rows of ink repeat at it): the autocorrelation's first clear peak, or
+    None when there is no clear repeat (fewer than 4 lines, or uneven lines)."""
+    p = np.convolve(np.asarray(prof, dtype=float), np.ones(5) / 5, mode="same")
+    p = p - p.mean()
+    n = len(p)
+    if n < 120 or not p.any():
+        return None
+    ac = np.correlate(p, p, mode="full")[n - 1:]
+    ac = ac / ac[0]
+    lo, hi = 15, min(n // 4, 400)
+    if hi <= lo + 2:
+        return None
+    peaks = [k for k in range(lo, hi) if ac[k] >= ac[k - 1] and ac[k] >= ac[k + 1] and ac[k] > 0.25]
+    if not peaks:
+        return None
+    best = max(peaks, key=lambda k: ac[k])
+    first = next((k for k in peaks if ac[k] >= 0.7 * ac[best]), best)
+    return int(first)
+
+
 def segment(gray, box):
     """Lines of one area: [(x0, y0, x1, y1, big, cut)] in page pixels (cut: cut from lines that touched)."""
     x0, y0, x1, y1 = [int(round(v)) for v in box]
@@ -59,6 +80,13 @@ def segment(gray, box):
                     break
     hs = sorted(e - b for b, e in runs if e - b >= 0.45 * hm)
     med = hs[len(hs) // 2] if hs else hm
+    # a print set tight (letters reaching into the next line on most lines) leaves few gaps: most runs are then two
+    # lines or more, and their median is no line's height.  The rows of ink repeat at the line pitch: where that pitch
+    # is clear and smaller, it is the line's height.
+    pitch = line_pitch(prof)
+    if pitch and pitch < 0.8 * med:
+        med = pitch
+        hm = min(hm, pitch)
     # lines that touch (a dark scan, tall letters reaching the next line) make one tall run: cut it at the rows with
     # least ink, where each piece is an ordinary line's height
     prof_s = np.convolve(prof, np.ones(3) / 3, mode="same")

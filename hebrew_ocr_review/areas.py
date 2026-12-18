@@ -9,6 +9,9 @@ Modes (the printing's "areas" in the project file):
            matched (word pairs) against the reference printing's text (from its areas' text layer) and against other
            texts printed on such pages ("known_texts": a folder of .txt files; "main_text": a .txt whose word pairs
            are left aside, e.g. the text all of them quote).  Pieces that are the text are gathered into columns.
+  file     the areas come from a file made by another program ("file": {page id: [{"box": [l, t, r, b], "note": ...}]},
+           in pixels of the page pictures, in reading order): for a layout this program does not find by itself.
+           With "columns": false they are used as they are (not cut into columns or joined).
   manual   nothing is found: the areas are drawn in the editor.
 Then the user's own boxes (regions_edited*.json, from the editor or the review page) replace the program's on each
 page they changed; every area is cut into its columns and overlaps are settled (columns.py).
@@ -372,10 +375,11 @@ def merge(auto, edited):
     return out
 
 
-def columns_only(pr, final):
-    """Each page's areas -> one box per column (columns.py)."""
+def columns_only(pr, final, keep=()):
+    """Each page's areas -> one box per column (columns.py); pages in keep (boxes from an areas file that are columns
+    already, in reading order) and pages changed by hand are left as they are."""
     for pid, f in final.items():
-        if not f["regions"]:
+        if not f["regions"] or (pid in keep and not f["edited"]):
             continue
         gray = np.array(Image.open(os.path.join(pr.work, "pages", pid + ".png")).convert("L"))
         notes = {tuple(r["box"]): r.get("note") for r in f["regions"]}
@@ -506,6 +510,11 @@ def run(pr, pages, log=print):
             if p["areas"].get("reference_text"):
                 words += open(pr.path(p["areas"]["reference_text"]), encoding="utf8").read().split()
             auto.update(match_areas(pr, p, pgs, words, check))
+        elif mode == "file":
+            given = json.load(open(pr.path(p["areas"]["file"]), encoding="utf8"))
+            given = given.get("pages", given)
+            auto.update({g["id"]: [{"box": [round(v) for v in r["box"]], "note": r.get("note", "from the areas file")}
+                                   for r in given.get(g["id"], [])] for g in pgs})
         else:
             auto.update({g["id"]: [] for g in pgs})
         if p.get("text_layer") and mode != "heading":
@@ -516,7 +525,8 @@ def run(pr, pages, log=print):
     ef = edited_file(pr)
     edited = json.load(open(ef, encoding="utf8")) if ef else None
     final = merge(auto, edited)
-    columns_only(pr, final)
+    keep = {g["id"] for g in pages if pr.printing(g["printing"])["areas"].get("columns") is False}
+    columns_only(pr, final, keep)
     if edited:
         log_edits(pr, pages, auto, edited, ef)
     write_outputs(pr, pages, auto, final, thumbs(pr, pages))
