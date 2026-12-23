@@ -1116,6 +1116,10 @@ def run(pr, pages, log=print):
             sup = Counter(V.key(t) for t, _ in slots[k].values())
             probs = V.combine(pv, {V.key(f): v for f, v in c.items()}, words, look, sup)
         best = max(probs, key=probs.get)
+        if not best:                            # (a small mark in brackets only one reader saw: kept, in doubt)
+            alone = next((kk for kk in pv if kk and V.whole_mark(pv[kk][1])), None)
+            if alone:
+                best, probs = alone, {**probs, alone: min(probs.get(alone, 0.0), FLAG - 0.01)}
         w, conf = pv[best][1], probs[best]
         nsup = sum(V.key(t) == best for t, _ in slots[k].values())
         if best != cand_keys[0] and words and words.real(cand_keys[0]) and nsup < 2:
@@ -1139,7 +1143,8 @@ def run(pr, pages, log=print):
             doubt = printing_against(slots[k], best, w, looks, alone="no picture" in kinds[k] or "not read in" in kinds[k]) or \
                 (kinds[k].startswith("only in") and len(V.key(w)) <= 2)
         if doubt and sum(V.key(t) == best for t, _ in slots[k].values()) < 2:
-            w = pv[cand_keys[0]][1]             # still unsure, and only one reader saw the best guess
+            if not (V.whole_mark(w) and not cand_keys[0]):
+                w = pv[cand_keys[0]][1]         # still unsure, and only one reader saw the best guess
         how = (f"{blabel}'s own reading (the others differ)" if girsa else
                "in doubt" if doubt else
                "sure by the readers" if c is None and agreed(slots[k], pv, SURE) else

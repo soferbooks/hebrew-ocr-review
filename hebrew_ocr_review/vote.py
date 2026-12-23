@@ -160,11 +160,17 @@ def rover(readings: list[list[str]], words: WordList | None = None, bonus: float
     for s in range(len(pk) + 1):
         if ins[s]:
             t, c = ins[s].most_common(1)[0]
+            # (a small mark in brackets that one reader alone saw stays: others skip them; the word vote doubts it)
+            alone = next((insf[s][x] for x in ins[s] if len(x) == 1 and whole_mark(insf[s][x][0])), None)
             if c > n / 2:
                 out.extend(insf[s][t])
+            elif alone:
+                out.extend(alone)
         if s < len(pk):
             c = slots[s]
             best = max(c, key=lambda k: (c[k] + (bonus if k and words and words.real(k) else 0), c[k], k == pk[s]))
+            if not best:                             # (as above: a mark only one reader saw)
+                best = next((k for k in c if k and any(whole_mark(f) for f in forms[s][k])), best)
             if best:
                 out.append(_form(forms[s][best]))
     return out
@@ -348,14 +354,18 @@ def is_lookalike(a: str, b: str, pairs: set) -> bool:
 def source_weights(slots: list, least_sources: int = 5) -> tuple[dict, list]:
     """How reliable each source is, from the places most sources agree on (each source's share of agreement there),
     as the weight of its vote (the log-odds of being right: Nitzan & Paroush's weighted majority).  -> (weights,
-    the agreed word per place or None)."""
+    the agreed word per place or None).  A project with only three or four sources learns from the places where more
+    than half of them agree (it learned nothing before, and every reader counted the same)."""
+    most = max((len(s) for s in slots), default=0)
+    if 3 <= most < least_sources:
+        least_sources = most
     winners = []
     hit, seen = Counter(), Counter()
     for s in slots:
         ks = Counter(key(t) for t, _ in s.values())
         if len(s) >= least_sources:
             k, n = ks.most_common(1)[0]
-            if n >= 0.7 * len(s):
+            if n >= 0.7 * len(s) or (len(s) < 5 and n > len(s) / 2):
                 winners.append(next(t for t, _ in s.values() if key(t) == k) if k else "")
                 for src, (t, _) in s.items():
                     seen[src] += 1
@@ -443,6 +453,14 @@ _MARK = re.compile(r"[(\[][א-ת]{1,3}[)\]]|[א-ת]{1,3}[)\]]|[(\[][א-ת]{1,3}"
 def small_mark(t: str) -> bool:
     """A note letter or a short reference in brackets: (שם), [ד], כד)."""
     return bool(_MARK.fullmatch(t.strip(".,:")))
+
+
+_WHOLE_MARK = re.compile(r"\([א-ת]{1,3}\)|\[[א-ת]{1,3}\]")
+
+
+def whole_mark(t: str) -> bool:
+    """A small mark with both its brackets: (שם), [ד] - what a reader hardly ever makes up out of nothing."""
+    return bool(_WHOLE_MARK.fullmatch((t or "").strip(".,:")))
 
 
 def learn_engines(slots: list, winners: list) -> dict:

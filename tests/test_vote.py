@@ -244,3 +244,16 @@ def test_a_reader_that_skips_small_marks_does_not_vote_them_out():
     assert pv[V.key("(שם)")][0] > pw[V.key("(שם)")][0]
     both = V.vote_learned({"a": ("(שם)", None), "b": ("(שם)", None), "skips": ("", None)}, model)
     assert both[V.key("(שם)")][0] > 0.95
+
+
+def test_a_bracketed_mark_one_reader_saw_stays_in_the_line():
+    assert V.rover([["(שם)", "אבג", "דהו"], ["אבג", "דהו"], ["אבג", "דהו"]]) == ["(שם)", "אבג", "דהו"]
+    assert V.rover([["אבג", "(שם)", "דהו"], ["אבג", "דהו"], ["אבג", "דהו"]]) == ["אבג", "(שם)", "דהו"]
+    assert V.rover([["שם", "אבג", "דהו"], ["אבג", "דהו"], ["אבג", "דהו"]]) == ["אבג", "דהו"]
+
+
+def test_three_readers_learn_who_is_reliable():
+    good = [{"a": ("אבג", None), "b": ("אבג", None), "c": ("אבג", None)}] * 40
+    bad = [{"a": ("אבג", None), "b": ("אבג", None), "c": ("אבד", None)}] * 60
+    w, winners = V.source_weights(good + bad)
+    assert w["a"] > w["c"] and winners.count("אבג") == 100
