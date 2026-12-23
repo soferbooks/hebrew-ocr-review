@@ -341,7 +341,7 @@ def context_scores(pr, asks, log=print):
             r = subprocess.run([pr.path(cfg.get("python")) or sys.executable, os.path.join(HERE, "context.py"),
                                 pr.path(cfg["model"]), inp, out], capture_output=True, text=True, encoding="utf8",
                                errors="replace", env={**os.environ, **env})
-            if not r.returncode or "CUDA" not in r.stderr:
+            if not r.returncode or (r.stderr.strip() and "CUDA" not in r.stderr):    # (no word at all: it crashed)
                 break
             log("  the graphics card did not answer; trying again" + ("" if wait else " in a moment"))
         if r.returncode:

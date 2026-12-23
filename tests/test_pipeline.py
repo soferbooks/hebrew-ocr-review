@@ -285,7 +285,7 @@ def test_the_sentence_scorer_is_tried_again_when_the_graphics_card_does_not_answ
     def run(cmd, env=None, **_):
         calls.append(env.get("CUDA_VISIBLE_DEVICES"))
         if len(calls) < 3:
-            return SimpleNamespace(returncode=1, stderr="RuntimeError: CUDA error")
+            return SimpleNamespace(returncode=1, stderr="RuntimeError: CUDA error" if len(calls) == 1 else "")
         J.dump({"1": {"אמר": -1.0}}, open(cmd[-1], "w", encoding="utf8"))
         return SimpleNamespace(returncode=0, stderr="", stdout="1 places")
     monkeypatch.setattr(M.subprocess, "run", run)
