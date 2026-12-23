@@ -30,6 +30,7 @@ import re
 import statistics
 import subprocess
 import sys
+import time
 from collections import Counter, defaultdict
 
 from . import notes as N
@@ -334,8 +335,15 @@ def context_scores(pr, asks, log=print):
     if todo:
         inp, out = os.path.join(pr.work, "context_in.json"), os.path.join(pr.work, "context_out.json")
         json.dump(todo, open(inp, "w", encoding="utf8"), ensure_ascii=False)
-        r = subprocess.run([pr.path(cfg.get("python")) or sys.executable, os.path.join(HERE, "context.py"),
-                            pr.path(cfg["model"]), inp, out], capture_output=True, text=True, encoding="utf8", errors="replace")
+        # (an old graphics driver sometimes refuses to start, and works a moment later: tried again, then without the card)
+        for wait, env in ((0, {}), (15, {}), (30, {"CUDA_VISIBLE_DEVICES": "-1"})):
+            time.sleep(wait)
+            r = subprocess.run([pr.path(cfg.get("python")) or sys.executable, os.path.join(HERE, "context.py"),
+                                pr.path(cfg["model"]), inp, out], capture_output=True, text=True, encoding="utf8",
+                               errors="replace", env={**os.environ, **env})
+            if not r.returncode or "CUDA" not in r.stderr:
+                break
+            log("  the graphics card did not answer; trying again" + ("" if wait else " in a moment"))
         if r.returncode:
             raise SystemExit("the sentence scorer failed: " + r.stderr[-1500:])
         log(r.stdout.strip().splitlines()[-1])

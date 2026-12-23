@@ -274,3 +274,28 @@ def test_an_answer_with_no_word_left_there_is_dropped():
     assert find_moved(a, [other]) is None                      # the word was cut off: the answer is not used
     far = ({"vote_choice": "חכמים", "word": "חכמים", "line": "A_1_100_300_900_340", "k": 3}, ["A_1", 400, 300, 480, 340])
     assert find_moved(a, [far]) is None                        # the same word on another line is not it
+
+
+def test_the_sentence_scorer_is_tried_again_when_the_graphics_card_does_not_answer(tmp_path, monkeypatch):
+    import json as J
+    from types import SimpleNamespace
+    from hebrew_ocr_review import merge as M
+    calls = []
+
+    def run(cmd, env=None, **_):
+        calls.append(env.get("CUDA_VISIBLE_DEVICES"))
+        if len(calls) < 3:
+            return SimpleNamespace(returncode=1, stderr="RuntimeError: CUDA error")
+        J.dump({"1": {"אמר": -1.0}}, open(cmd[-1], "w", encoding="utf8"))
+        return SimpleNamespace(returncode=0, stderr="", stdout="1 places")
+    monkeypatch.setattr(M.subprocess, "run", run)
+    monkeypatch.setattr(M.time, "sleep", lambda s: None)
+
+    class Pr(dict):
+        work = str(tmp_path)
+
+        def path(self, p):
+            return p
+    ask = {"id": "1", "left": ["רבי"], "right": [], "cands": ["אמר"]}
+    got = M.context_scores(Pr(context={"model": "m"}), [ask], log=lambda *_: None)
+    assert got == {"1": {"אמר": -1.0}} and calls[2] == "-1"
