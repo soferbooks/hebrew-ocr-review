@@ -1143,7 +1143,11 @@ def run(pr, pages, log=print):
             doubt = printing_against(slots[k], best, w, looks, alone="no picture" in kinds[k] or "not read in" in kinds[k]) or \
                 (kinds[k].startswith("only in") and len(V.key(w)) <= 2)
         if doubt and sum(V.key(t) == best for t, _ in slots[k].values()) < 2:
-            if not (V.whole_mark(w) and not cand_keys[0]):
+            # (with only three or four readers, two of them often of one kind, the sentence's sure choice stays, in
+            #  doubt still: "תולה" that one reader saw, against "חולה")
+            sure_sentence = c is not None and len(slots[k]) <= 4 and probs[best] >= 0.9 and best and \
+                abs(len(best) - len(cand_keys[0])) <= 1
+            if not (V.whole_mark(w) and not cand_keys[0]) and not sure_sentence:
                 w = pv[cand_keys[0]][1]         # still unsure, and only one reader saw the best guess
         how = (f"{blabel}'s own reading (the others differ)" if girsa else
                "in doubt" if doubt else

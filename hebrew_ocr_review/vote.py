@@ -538,6 +538,10 @@ def vote_learned(s: dict, model: dict, temper: float = 0.5) -> dict:
         forms.setdefault(key(t), Counter())[t] += 1
     ll = {}
     dd = difficulty(s)
+    # (readers of one kind - "kraken" and "kraken:<model>" - make the same mistakes: two of them count as 1.4)
+    kin = Counter(src.split(":")[0] for src in s)
+    part = {src: (1 + 0.4 * (kin[src.split(":")[0]] - 1)) / kin[src.split(":")[0]] for src in s} \
+        if any(src.startswith("kraken") or " kraken" in src for src in s) else {}
     for k in forms:
         v = 0.0
         mark = bool(k) and any(small_mark(f) for f in forms[k])
@@ -545,7 +549,7 @@ def vote_learned(s: dict, model: dict, temper: float = 0.5) -> dict:
             m = model.get(src)
             if m is None:
                 continue
-            v += math.log(max(p_read(m, t, k, c, dd, mark), 1e-12))
+            v += (part.get(src, 1.0) if "kraken" in src else 1.0) * math.log(max(p_read(m, t, k, c, dd, mark), 1e-12))
         ll[k] = temper * v
     mx = max(ll.values())
     z = sum(math.exp(v - mx) for v in ll.values())
