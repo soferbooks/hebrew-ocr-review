@@ -21,4 +21,4 @@ build-backend = "setuptools.build_meta"
 packages = ["hebrew_ocr_review"]
 
 [tool.setuptools.package-data]
-hebrew_ocr_review = ["web/*.html"]
+hebrew_ocr_review = ["web/*.html", "data/*.json"]

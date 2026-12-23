@@ -120,3 +120,115 @@ def test_learned_weak_points_weigh_less():
 
 def test_a_bracket_turned_the_wrong_way():
     assert V.tokens(")שבת קמ:( [ר") == ["(שבת", "קמ:)", "[ר"]
+
+
+def test_keep_marks_option():
+    from hebrew_ocr_review import vote as V
+    assert V.tokens("(א) גמ' שבא") == ["גמ'", "שבא"]
+    V.KEEP_MARKS = True
+    try:
+        assert V.tokens("(א) גמ' שבא") == ["(א)", "גמ'", "שבא"]
+        assert V.tokens("ביום: ג) ד\"ה") == ["ביום:", "(ג)", 'ד"ה']
+    finally:
+        V.KEEP_MARKS = False
+
+
+def test_a_printing_against_the_chosen_word_puts_it_in_doubt():
+    """SYNTHETIC TEST FIXTURE - not a real text."""
+    from hebrew_ocr_review.merge import printing_against
+    slot = {"a heb": ("ואינה", 0.9), "a kraken": ("ואינה", 0.9), "b heb": ("א", 0.9), "b kraken": ("א", 0.9)}
+    assert printing_against(slot, "א", "א", set())               # (a letter where a's readers agree on a word)
+    one = {"a heb": ("זבים", 0.9), "a kraken": ("וזביס", 0.9), "b heb": ("זכים", 0.9), "b kraken": ("זכים", 0.9)}
+    assert printing_against(one, "זכים", "זכים", {frozenset("בכ")}, alone=True)   # (a look-alike letter in a's)
+    assert not printing_against(one, "זכים", "זכים", {frozenset("בכ")})           # (the base read it too)
+    two = {"a heb": ("הלכה", 0.9), "a kraken": ("הלכה", 0.9), "b heb": ("הלכות", 0.9)}
+    assert not printing_against(two, "הלכות", "הלכות", set())
+
+
+def test_letter_spaced_word_read_again_as_letters_is_dropped():
+    """SYNTHETIC TEST FIXTURE - not a real text."""
+    from hebrew_ocr_review.merge import drop_spaced_letters
+    mk = lambda w, f: {"word": w, "from": f, "k": 0}
+    ws = [mk("אמרה", "both printings"), mk("מ", "only in B"), mk("ר", "only in B"), mk("ה", "only in B"),
+          mk("תורה", "both printings")]
+    assert [w["word"] for w in drop_spaced_letters(ws, log=lambda *_: None)] == ["אמרה", "תורה"]
+    keep = [mk("דבר", "both printings"), mk("מ", "only in B"), mk("ק", "only in B"), mk("טומאה", "both printings")]
+    assert len(drop_spaced_letters(keep, log=lambda *_: None)) == 4
+
+
+def test_a_vote_against_a_printings_confident_reading_is_put_in_doubt():
+    """SYNTHETIC TEST FIXTURE - not a real text."""
+    from hebrew_ocr_review.merge import disagreement_doubts
+
+    def w(word, a, b, frm="both printings"):
+        rd = {f"A r{i}": [a, 0.9, 0.9] for i in range(4)}
+        rd.update({f"B r{i}": [b, 0.9, 0.9] for i in range(4)})
+        return {"word": word, "doubt": False, "how": "settled by the sentence", "readings": rd, "from": frm,
+                "where": {}}
+    ws = [w("אברה", "אברהם", "אברה"), w("ביום", "ביום", "ביום")]
+    assert disagreement_doubts(ws, None, log=lambda *_: None) == 1 and ws[0]["doubt"]   # (letters lost)
+    ws = [w("בבית", "כבית", "בבית") for _ in range(4)]
+    assert disagreement_doubts(ws, None, log=lambda *_: None) == 0     # (A's frequent mix-up, not a real word given)
+
+
+def test_footnote_marks_run_in_order():
+    """SYNTHETIC TEST FIXTURE - not a real text."""
+    from hebrew_ocr_review.footnotes import page_marks
+    t = "א) שם דף כ' ע\"ב. ב' עוד שם. ג( כאן ועי' שם. דו לשון זה. ה) סוף".split()
+    assert [m for _, m in page_marks(t)] == ["א", "ב", "ג", "ד", "ה"]
+    assert page_marks("א) עיין דף כ' שם".split()) == [(0, "א")]       # (a number in a reference is no mark)
+
+
+def test_footnote_marks_go_on_from_those_found_and_fill_a_gap():
+    """SYNTHETIC TEST FIXTURE - not a real text."""
+    from hebrew_ocr_review.footnotes import page_marks
+    assert page_marks("שם כצ\"ל. ב צ\"ל כיון".split(), {"א"}) == [(2, "ב")]   # (after א, found by another reader)
+    assert [m for _, m in page_marks("ב( נראה שם. ג( הוא. אן חסר כאן".split())] == ["ב", "ג", "א"]
+
+
+def test_letter_spaced_word_is_joined():
+    """SYNTHETIC TEST FIXTURE - not a real text."""
+    from hebrew_ocr_review.merge import join_spaced
+    got = [t for t, _ in join_spaced([(t, (0.9, None)) for t in "אמר ש ע ר. דף ג' ע\"ב".split()])]
+    assert got == ["אמר", "שער.", "דף", "ג'", "ע\"ב"]
+
+
+def test_an_answer_in_latin_letters_is_a_comment_never_a_word(tmp_path):
+    """SYNTHETIC TEST FIXTURE - not a real text."""
+    import json
+    from hebrew_ocr_review.merge import apply_settled
+    from hebrew_ocr_review.project import Project
+    pr = Project({"_folder": str(tmp_path), "work": "work", "printings": [{"key": "a", "role": "anchor"}]})
+    (tmp_path / "review_decisions.json").write_text(json.dumps({"answers": [
+        {"id": "L|0|אבג", "line": "L", "k": 0, "vote_choice": "אבג", "answer": "Remove"},
+        {"id": "L|1|דהו", "line": "L", "k": 1, "vote_choice": "דהו", "answer": None, "comment": "a line is missing"},
+        {"id": "L|2|זח", "line": "L", "k": 2, "vote_choice": "זח", "answer": "כל בשר"}]}), encoding="utf8")
+    ws = [{"line": "L", "k": k, "vote_choice": v, "word": v, "where": {}} for k, v in enumerate(["אבג", "דהו", "זח"])]
+    assert apply_settled(pr, ws, log=lambda *_: None) == 1
+    assert [w["word"] for w in ws] == ["אבג", "דהו", "כל בשר"]        # (several words typed: kept so)
+
+
+def test_a_number_glued_to_the_next_word_is_two_words():
+    """SYNTHETIC TEST FIXTURE - not a real text."""
+    from hebrew_ocr_review.merge import unglue
+    got = [t for t, _ in unglue([(t, None) for t in ["(ישעיה", "יה)וקץ", "ב(ו)", "(כל"]])]
+    assert got == ["(ישעיה", "יה)", "וקץ", "ב(ו)", "(כל"]
+    got = [t for t, _ in unglue([(t, None) for t in ["[אבגד]הוז", "(אב)גדה"]])]          # (a bracketed word glued too)
+    assert got == ["[אבגד]", "הוז", "(אב)", "גדה"]
+
+
+def test_a_running_head_line_is_not_text():
+    """SYNTHETIC TEST FIXTURE - not a real text."""
+    from hebrew_ocr_review.merge import is_running_head
+    heads = {"תוספותשאנץ"}
+    assert is_running_head(["תוספות", "שאנץ", "(המשך)"], heads)
+    assert is_running_head(["תוספות", "שאנין"], heads)           # (a letter misread)
+    assert not is_running_head(["תוספות", "שאנץ", "כתבו", "כאן"], heads)
+    assert not is_running_head(["כשאר", "גפן"], heads)
+
+
+def test_a_chapter_number_closing_a_bracket_is_a_word_not_a_mark():
+    """SYNTHETIC TEST FIXTURE - not a real text."""
+    assert V.tokens("(ישעיה יח) וקץ") == ["(ישעיה", "יח)", "וקץ"]
+    assert V.tokens("וישעיה יח) וקץ") == ["וישעיה", "יח)", "וקץ"]       # (the bracket read as a letter)
+    assert V.tokens("אמר א) לחלוק") == ["אמר", "לחלוק"]                 # (a footnote's mark: left out)

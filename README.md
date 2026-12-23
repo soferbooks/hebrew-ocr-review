@@ -20,7 +20,44 @@ on a review page that also works offline and on a phone.
    middle of what is on the screen, to be dragged into place. One finger anywhere else scrolls, two fingers zoom.
    An area file (`"mode": "file"`) may also give a region a shape, `{"box": [l, t, r, b], "poly": [[x, y], ...]}` in page
    pixels: everything outside the shape is made white before lines are found and read.
-3. **Lines and OCR.** Each area is cut into lines, and every engine reads every line. Only new lines are read again.
+3. **Lines and OCR.** Each area is cut into lines, and every engine reads every line. After a change only what changed
+   is done again:
+   - A page whose picture and boxes are as they were is not even opened; a box as it was keeps its lines.
+   - A box made **smaller** keeps the lines it had whose middle is still inside it and drops the rest; nothing is read.
+     Only a line whose letters the new side edge cuts through is read again, as the cut line.
+   - A box **moved** or made **larger** keeps its lines and reads only what is new: a line in the new strip, or a line
+     made wider by it.
+   - A box **deleted**: its lines drop. A box **added**: only its lines are read.
+   - Lines the cutting left wrong are mended (and only they are read again): two lines cut as one (a line much taller
+     than the page's usual line - a paragraph's short last line touching the full line under it, where the reader
+     read only one: cut where either half of the line is white); a line in pieces (two lines of one area on one row,
+     as when a box made wider added a line's last letters as a line of their own: one line); a line cut by its
+     area's top or bottom edge (half a line, read as nonsense: made whole, as far as its own letters go); a line
+     left unread as "larger letters" that is a usual line with a bold heading word or brackets reaching higher (up
+     to twice the usual height: read), or a heading over a usual line, or two lines touching with no white row
+     between them (cut at the rows of least ink, each read).
+   - A line that is only the commentary's own heading ("תוספות שאנץ", "(המשך)" after it: the page's running head;
+     `heading` in `layout_rules`) is no text, in any printing. A chapter number closing a bracket ("(ישעיה יח)")
+     is a word, not a cross-reference mark, also when a reader joined it to the next word ("יח)וקץ"). Words only the
+     base printing has, on lines cut from touching lines, are left out as scraps of the next line's letters - unless
+     they are three words or more (a line of its own the anchor lacks), or a word most of the base's readers read
+     alike: both kept. A word only the base has that is the anchor's word beside it, or a letter off, is one word read
+     twice and left out. A bracketed word joined to the next ("[אבגד]הוז") is two words. An answer taking out one of
+     two copies of a word, where the other copy is gone, puts back the word the answer beside it kept.
+   - A word set letter-spaced to fill a justified line ("ש ע ר") is read as one-letter words: two or more one-letter
+     words in a row are joined into one word in every reader before the vote, so it is not doubled or split.
+   - Every reading is kept in `work/ocr_cache` by the line's picture (its pixels), the engine and the model's contents.
+     A line with the same picture is never read again by the same engine and model, whichever run, box or page it
+     comes from (a box deleted and drawn again, a page made again the same). A change to the program keeps the cache;
+     a new model, or a change to how an engine reads (`READS` in `engines.py`), reads again. To read everything again
+     after updating an engine's library, add any setting to it in the project file, e.g. `"version": 2`.
+   - The text, the notes and the review package are then made again from the cache. On Ruach Chaim (166 pages, about
+     12,000 lines, two printings, three engines), with one box made smaller, one moved, one added and one deleted, the
+     `ocr` step read 31 lines with each engine and took 39 seconds; the text, the notes and the review package
+     took about 1 minute 50 more (the review package's pictures are most of it). With nothing changed, `ocr` takes
+     2 seconds.
+   The `ocr` step says how many lines were kept, cut, made wider, new and dropped, and for each engine how many lines
+   it read and how many came from the cache (also `work/ocr/last_reads.json`).
    Where a print is set so tight that the letters of one line reach the next, the lines are cut at the distance at
    which the rows of ink repeat.
 4. **The text.** One printing gives the order of the text (the "anchor"). The other printings are found in it word by
@@ -31,6 +68,22 @@ on a review page that also works offline and on a phone.
    - Where the vote is not sure, a language model scores how well each reading fits its sentence.
    - Where all the base printing's readers agree on a different form of the same word, that reading is kept as
      another version of the text, not as a fault.
+   - However sure the vote or the sentence, a word is put in doubt for a person when a printing that read the place
+     has none of its readers reading the chosen word while two of them agree on another (or one reads it with a
+     look-alike letter), and when a letter or two only one printing has stands as a word of its own.
+   With `layout_rules`, the printer's footnotes at a page's foot ("א)" ...) are kept out of the commentary's areas
+   and read as their own text: `footnotes.json` (each note's page, mark, text, and where its mark stands in the text
+   above); the marks are taken out of the commentary's words. A footnote is a line starting with a mark like "א)"
+   under a text; a row at the foot with no mark is the text above it, never a note. Notes are looked for in the
+   page's lower third, and higher up under a printed rule (a column ending at the middle of the page, its notes
+   under it); a note's lines go on down within the column's own width (a justified line's last word set far apart,
+   a full line under a short first one, are in it). Each block of notes records the
+   text it stands under (the commentary, the main text, or another text such as the ראב"ד); those under the
+   commentary and the main text are read with the full OCR vote by `python -m hebrew_ocr_review footnotes
+   project.json` (a project of their own in `footnotes/`).
+   A word is also put in doubt when the printings disagree and the vote went against a printing's own confident
+   reading (letters lost, a real word, or two printings agreeing on it), when one printing has words the other read
+   past on the same lines, and when a number like "כ'" read in one printing only has readers that differ.
 5. **Notes in smaller letters.** A gloss or an editor's addition printed in smaller letters inside the text (a הג"ה,
    a bracketed source reference) stays in the text at its place but is marked as a note. The program measures every
    word's letters against its page's and lists the runs of smaller letters in `notes_found.tsv`, for a person (or a
@@ -41,8 +94,27 @@ on a review page that also works offline and on a phone.
    its first part. The review page shows notes smaller and in blue.
 6. **Review.** `review/review.html` shows each word in doubt with close-ups from each printing, the program's
    choices, and the text around it. Keys: 1-4 choose, Enter accept, T type, Delete no word. The page can download
-   itself as a zip to work offline. Your answers come back with `apply` and are used on the next run, and each
+   itself as a zip to work offline. "Full screen & zoom" shows the whole page with its areas, to zoom into (mouse
+   wheel, the buttons, or two fingers on a phone or tablet) and move around by dragging. Beside the choices is a box
+   for **a note on this word** (under them on a phone; a comment, not the word: saved with the answer as `"comment"`,
+   or as an entry with `"answer": null` when the word has no answer), and under the whole page one for **a note on
+   this page**. An answer typed in Latin letters is
+   taken as a comment too, never as a word (`apply` keeps it as the word's `"comment"`; all are listed in
+   `word_comments.txt`). An answer of several words ("כל בשר") stays several words, but a word it shares with the
+   word beside it is not written twice. Each page has a box for a note ("a line is missing here", "wrong area"); the notes are saved with the answers, and `apply` keeps them
+   (`page_comments`, a list of `{page, text, when}`, in `review_decisions.json` - and in the POST to a website's
+   `REVIEW_API` beside `answers` and `regions` - and listed in `page_comments.txt`). Your answers come back with `apply` and are used on the next run, and each
    answered line is saved as a training pair (`learning/line_pairs`: a line picture and its text).
+
+## Extra checks on the words in doubt (`decide.py`)
+
+- **Mixed choices**: the readings are aligned character by character, and the choices also offer the words made of
+  their pieces (readers say "ר" and "[ד]": "[ר]" and "ד" are offered too), at most four.
+- **The library's phrases** (`"phrase_library": [folders of Sefaria-export texts]`): a reading found five times or more
+  beside its neighbours, where no other reading is ever found, is taken.
+- **Note letters run in order**: a doubtful bracketed letter is the one after the note letter before it.
+- **Learned fixes** (`"fix_table": "learned_fixes.json"`): what people corrected, per reader, counted into what the vote
+  knows of each reader. Make the table: `python -m hebrew_ocr_review.decide <answers folder> <out.json> <project.json> ...`
 
 ## Install
 
@@ -66,6 +138,17 @@ which engine.
 
 An optional word list (`"word_list"`: a JSON file of `{word: count}`) lets a real word win a tie against a non-word.
 
+**The text's own patterns** (`patterns.py`; `"word_forms"`: a JSON file of `{form: count}`, made once from the texts
+listed in `"word_forms_from"` - folders of the same kind of text, e.g. the Mishnah, Rashi and Tosafos - and counted
+with the book's own sure words; `"word_forms_least"`, default 3). Before a person is asked, each word in doubt is
+looked at again: a reading that opens a reference in brackets ("(דף", "(שם", "(ויקרא", a masechta), a number after a
+reference or closing a bracket ("נג:)"), or a word or abbreviation found that often in the forms is a word; any other
+reading is no word, and so is a rare form a letter away from a very common one ("שס" beside "שם"). Where the words
+after close a bracket nothing before opened, only readings that open one fit. When one word is left, read by two
+readers or more, it is decided ("settled by the text's own patterns"); a word only one printing has is still left to a
+person (whether it is there at all is the question). A person is offered only the words among the readings, and
+"other" to type one.
+
 ## A project file
 
 Everything about one book is in its project file, not in the code. See `examples/project.json`:
@@ -73,20 +156,51 @@ Everything about one book is in its project file, not in the code. See `examples
 - `printings`: each one has `pdf` + `pages`, or `images` (a folder). Each also has:
   - `engines`
   - `areas`: `heading`, `match`, `file` or `manual` (`file`: boxes found by a program of your own for a layout this
-    one does not find, in reading order; with `"columns": false` they are used as they are)
+    one does not find, in reading order; with `"columns": false` they are used as they are). Optionally
+    `"snap_lines": true`: "snap boxes to whole lines". A box drawn a little short is grown at its top and bottom to
+    take in whole lines (at most one line up and two down), and its sides move out where they cut the ends of its
+    lines. It stops at a printed rule or ornament, a heading or larger letters, a blank, a catchword, a line that runs
+    out of its column, the page's edge, and any box in `"snap_stops"` (a file `{page id: [[l, t, r, b], ...]}`, e.g.
+    another text's blocks). Boxes that then overlap are parted at the white gap between their lines, so no line is read
+    twice. Boxes you drew yourself are only parted. (`snap.py`)
+  - optionally `"layout_rules": {"style": "vilna", "heading": ["שאנץ"], "stops": ["עיןמשפט", ...]}` (in a printing,
+    or at the top of the project for all): the rules of a page of the Vilna kind (`rules.py`, `layout.py`). The page's
+    lines, columns and blocks are found once (its gutters, the long ones each side of the middle, its printed rules and
+    headings), and the program's boxes are made again from them: the middle block is always the main text, never read;
+    a commentary is one area in each column, found by its heading and running until another text's heading; it may go
+    on across the foot and up the other side (read in that order); columns side by side are read each on its own;
+    every box is whole lines. Boxes drawn by hand are kept as drawn but checked. A box that breaks a rule is listed in
+    `work/layout_flags.json` and shown dashed blue (with the rule's number) in `overview.html`.
   - `role`: `anchor`, `base`, `fill` or `vote`
   - optionally `text_layer` (the PDF's own text is one more reader)
   - optionally `show_pictures: false` (its pictures never go into the review package)
   - optionally `only_votes: true` on the anchor (it gives the order only; where the base has nothing, the words come
     from the fill printings, and a place where the anchor's readers clearly read another word goes to the review)
-- `engines`: the Python and model of each engine family (`tess`, `kraken`, `paddle`).
+- `engines`: the Python and model of each engine family (`tess`, `kraken`, `paddle`). A second Kraken model is named under
+  `kraken` / `models` (`{"mine": "file.safetensors"}`) and used as the engine `kraken:mine`.
 - `context`: the Python and model folder of the language model. Leave it out to decide by the vote alone.
+- `reference`: `{"file": "known.txt", "weight": 2.5}`, a known text of the same work (e.g. another edition's
+  transcription) as one more vote. It is placed word by word on the text (by runs of three words found once in each,
+  and word by word between them); where one of the readers' readings is its word, that reading counts `weight` times
+  as much. It never gives a word no reader read, and a stretch it lacks gets nothing from it.
+- `keep_marks`: `true` keeps the lettered marks "(א)", "(ב)" in the text (written so), for a work whose marks are its
+  structure (glosses lettered on the page, as Hagahos HaBach). Without it they are taken as the page's
+  cross-references and left out.
 - `notes`: `{"file": "notes.json"}`, the notes in smaller letters (above):
   `{"notes": [{"kind": "gloss", "parts": [{"from": [page id, x, y], "to": [page id, x, y]}, ...]}]}`;
   optionally `"smaller"` (default 0.88): below what share of the page's usual letter height a line is listed in
   `notes_found.tsv`.
 - `decide`: how sure the program must be before it decides without the sentence (`sure`), and below what a word is
   listed for review (`flag`, and `flag_sentence` where the sentence decided).
+
+**A known text and the areas** (`knowntext.py`; used by `volunteer --boxes`, for a project with a `"reference"`). The words
+the readers chose are placed on the known text, and then: (1) a box with at least 12 placed words, 80% of them the known
+text's own, is *confirmed*, and a page whose boxes are all confirmed needs no person (`known_confirmed`); (2) where two
+neighbouring words of the reading are 12 or more words apart in the known text and the readers read hardly any word between
+them, the page is flagged (`known_missing`: how many words, and a box suggested from the lines around the gap - none of the
+known text's words goes into a volunteer package); (3) a page with no box, whose neighbours before and after follow each
+other in the known text, is empty of this text and is not offered (`known_empty`). The detail is in
+`work/known_text_check.json`. `"known_text_check": false` in the project turns it off.
 
 ## Running it
 

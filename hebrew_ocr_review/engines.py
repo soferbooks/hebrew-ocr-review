@@ -2,21 +2,27 @@
 
     python engines.py <engine> <list.json> <out.json> <settings as JSON>
 
-list.json: [[line id, picture path], ...]; out.json: {line id: text}, added to (lines already read are skipped, so a
-second run after a change reads only the new lines).  Beside it, out.conf.json: {line id: [[word, confidence 0-1,
+list.json: [[key, picture path], ...]; out.json: {key: text}, added to (keys already in it are skipped).  The
+program gives it only pictures not in its cache (ocr.py), keyed by the picture's mark.  Beside it, out.conf.json: {line id: [[word, confidence 0-1,
 (Tesseract) [x0, y0, x1, y1] in the line picture], ...]}: the engine's own confidence in each word (Tesseract's word
 confidence; Kraken's letters' confidences, the lowest in the word); Paddle gives none.
 
 engines (settings from the project file's "engines"):
   tess:<model>[:sharp]  Tesseract 5, one line (--psm 13); settings: tessdata, tesseract; ':sharp' reads the picture
                         after an unsharp mask
-  kraken                a Kraken recognition model; settings: model (a .safetensors / .mlmodel file)
+  kraken[:<name>]       a Kraken recognition model; settings: model (a .safetensors / .mlmodel file); a second
+                        model beside it: kraken:<name>, its file in settings models: {name: file}
   paddle                the paddleocr-hebrew line recognizer; settings: model (its folder)
 This file uses only the standard library at the top, so any of the engines' Pythons can run it.
 """
 import json
 import os
 import sys
+
+# The version of how each engine family reads a line here.  Raise it only when a change below would read the same
+# picture differently (another config, another preprocessing): the cache of readings is kept by it, so any other
+# change to the program keeps every reading.
+READS = {'tess': 1, 'kraken': 1, 'paddle': 1}
 
 
 def main():
@@ -52,7 +58,7 @@ def main():
         with ThreadPoolExecutor(cfg.get('threads', os.cpu_count() or 4)) as ex:
             wres = list(ex.map(go, todo))
         res = [' '.join(w[0] for w in ws) for ws in wres]
-    elif eng == 'kraken':
+    elif eng.split(':')[0] == 'kraken':
         import torch
         from kraken.tasks import RecognitionTaskModel
         from kraken.configs import RecognitionInferenceConfig

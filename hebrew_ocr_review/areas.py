@@ -17,12 +17,15 @@ Modes (the printing's "areas" in the project file):
   manual   nothing is found: the areas are drawn in the editor.
 Then the user's own boxes (regions_edited*.json, from the editor or the review page) replace the program's on each
 page they changed; every area is cut into its columns and overlaps are settled (columns.py).
+Option "snap_lines": true (with "snap_stops": a file of boxes not to grow into): the program's boxes are grown at top
+and bottom to take in whole lines, and their sides moved out where they cut line ends (snap.py).
 
 Output: work/regions_auto.json, regions.json, regions_data.js (for editor.html), overview.html, work/thumbs/.
 """
 import csv
 import glob
 import hashlib
+import html
 import json
 import os
 import re
@@ -218,6 +221,48 @@ def load_texts(folder):
     return out
 
 
+def reference_words(pr, ref, pages, auto, layers, edited=None):
+    """The reference printing's text (its text layer's words inside its areas): a person's boxes where there are any, else the
+    areas as the layout rules make them (the first guess alone can stop in the middle of the text)."""
+    from . import rules
+    pgs = [g for g in pages if g["printing"] == ref["key"]]
+    final = merge({g["id"]: list(auto.get(g["id"], [])) for g in pgs}, edited)
+    if rules.settings(pr, ref):
+        rules.apply(pr, pgs, final, layers, lambda *x: None, write=False)
+    words = []
+    for g in pgs:
+        for r in final[g["id"]]["regions"]:
+            b = r["box"]
+            for l in layers.get(g["id"], []):
+                if b[0] <= (l["box"][0] + l["box"][2]) / 2 <= b[2] and b[1] <= (l["box"][1] + l["box"][3]) / 2 <= b[3]:
+                    words += [w["t"] for w in l["words"]]
+    return words
+
+
+SURE, CHANCE = 75, 60         # (of 100: a line whose letters stand so in the reference is its; one under CHANCE is no better than any line)
+
+
+def letters_of_file(f):
+    """A text file's letters in one string (final letters as plain ones), for letter_scores."""
+    return "".join(filter(None, (mkey(w) for w in open(f, encoding="utf8").read().split())))
+
+
+def letter_scores(us, ref, others, sure=SURE, chance=CHANCE):
+    """Each line's letters looked for in the reference text letter by letter (rapidfuzz), which a badly read line still
+    passes when hardly a whole word of it was read right.  A line found there, and not better in another text, is the
+    text; one found no better than by chance is not."""
+    from rapidfuzz import fuzz
+    for u in us:
+        t = "".join(u["own"])
+        if len(t) < 12 or u["big"]:
+            continue
+        q = fuzz.partial_ratio(t, ref)
+        if q < chance:
+            u["is"] = False
+        elif q >= sure and q > max((fuzz.partial_ratio(t, o) for o in others), default=0):
+            u["is"], u["main"] = True, False
+
+
 def match_areas(pr, p, pages, reference_words, check):
     """Areas of the text on each page: its line pieces that match the reference text better than any other text."""
     a = p["areas"]
@@ -245,6 +290,10 @@ def match_areas(pr, p, pages, reference_words, check):
                 strong[b] += 1
                 both[b] += len(bi & vbi) / len(bi) >= 0.2
     others = {n: known[n] for n in strong if strong[n] >= 20 and both[n] < strong[n] / 3}
+    ref_letters = "".join(k for k in (mkey(w) for w in reference_words) if k)
+    beside = [letters_of_file(os.path.join(pr.path(a["known_texts"]), n + ".txt")) for n in others]
+    if a.get("main_text"):
+        beside.append(letters_of_file(pr.path(a["main_text"])))
     out = {}
     for pg in pages:
         segs, lh = pieces_of[pg["id"]]
@@ -282,6 +331,7 @@ def match_areas(pr, p, pages, reference_words, check):
             u["main"] = bool(main) and len(bi) >= 4 and len(bi & main) / len(bi) >= 0.4 and \
                 len(bi & main) > 1.5 * len(bi & vbi)
             u["is"] = not u["big"] and not u["main"] and len(u["own"]) >= 1 and u["score"] >= 0.12 and u["score"] > u["other"]
+        letter_scores(us, ref_letters, beside)
         for u in us:
             nb = u["nb"][:2]
             if not u["is"] and not u["big"] and not u["main"] and len(nb) == 2 and all(v["is"] for v in nb) and u["other"] < 0.3:
@@ -304,7 +354,15 @@ def match_areas(pr, p, pages, reference_words, check):
                 if right and (abs(u["box"][0] - cx0) <= tol or u["box"][0] > cx0) and (best is None or gap < best[0]):
                     best = (gap, c)
             if best:
-                best[1].append(u)
+                c = best[1]
+                # (one line that starts further in is a paragraph's last; two in a row, the column has narrowed: a
+                # column of its own - one box over both would cut the wider lines or take in the text beside)
+                left = statistics.median(x["box"][0] for x in c)
+                if len(c) > 1 and u["box"][0] > left + tol and c[-1]["box"][0] > left + tol and \
+                        abs(u["box"][0] - c[-1]["box"][0]) <= tol:
+                    cols.append([c.pop(), u])
+                else:
+                    c.append(u)
             else:
                 cols.append([u])
         free = [u for u in us if not u["is"] and not u["big"] and not u["main"] and u["other"] < 0.3]
@@ -323,6 +381,16 @@ def match_areas(pr, p, pages, reference_words, check):
                         u["taken"] = True
                         c.append(u)
                         grew = True
+        # (a paragraph's last line left on its own, now that the column has grown down to it: the column's)
+        for d in [d for d in cols if len(d) == 1]:
+            u = d[0]["box"]
+            for c in cols:
+                if c is not d and len(c) > 1 and -0.6 * lh < u[1] - max(x["box"][3] for x in c) < 1.5 * lh and \
+                        abs(u[2] - statistics.median(x["box"][2] for x in c)) <= tol and \
+                        u[0] > statistics.median(x["box"][0] for x in c) - tol:
+                    c.append(d.pop())
+                    break
+        cols = [c for c in cols if c]
         regs = []
         for c in cols:
             nw = sum(len(u["own"]) for u in c)
@@ -380,12 +448,30 @@ def merge(auto, edited):
         e = (edited or {}).get("pages", {}).get(pid)
         if e is not None and e.get("edited"):
             none = bool(e.get("none_here"))
-            out[pid] = {"regions": [] if none else [shape(r, "drawn by hand")
+            # (a box put in the edits file by a program, not drawn by the user, says so in its own "note")
+            out[pid] = {"regions": [] if none else [shape(r, r.get("note") or "drawn by hand")
                                                     for r in e.get("regions", [])],
                         "none_here": none, "edited": True}
         else:
             out[pid] = {"regions": regs, "none_here": False, "edited": False}
     return out
+
+
+def as_last_time(pr, final):
+    """Pages whose hand-drawn boxes are the very areas the last run wrote (a save from the review page or the editor
+    sends a page's areas as they were shown, already cut into columns): kept as they are, not cut again (cutting the
+    cut boxes again can come out otherwise, e.g. a wide strip of lines over a column cut down the middle)."""
+    f = os.path.join(pr.folder, "regions.json")
+    if not os.path.exists(f):
+        return set()
+    last = json.load(open(f, encoding="utf8")).get("pages", {})
+    same = set()
+    for pid, v in final.items():
+        was = last.get(pid)
+        if v["edited"] and v["regions"] and was and \
+                [r["box"] for r in v["regions"]] == [[round(x) for x in r["box"]] for r in was.get("regions", [])]:
+            same.add(pid)
+    return same
 
 
 def columns_only(pr, final, keep=()):
@@ -469,7 +555,8 @@ def write_outputs(pr, pages, auto, final, sizes):
         data.append({"id": p["id"], "label": p["label"], "img": f"{os.path.basename(pr.work)}/thumbs/{p['id']}.jpg",
                      "w": W, "h": H, "regions": [shape(r) for r in final[p["id"]]["regions"]],
                      "auto": [shape(r) for r in auto[p["id"]]],
-                     "none_here": final[p["id"]]["none_here"], "edited": final[p["id"]]["edited"]})
+                     "none_here": final[p["id"]]["none_here"], "edited": final[p["id"]]["edited"],
+                     "flags": final[p["id"]].get("flags", [])})
     proj = {"key": pr["key"], "title": pr.get("title", pr["key"]) + " - the areas to read",
             "name": pr.get("name", "the text"), "version": areas_version(final)}
     open(os.path.join(pr.folder, "regions_data.js"), "w", encoding="utf8").write(
@@ -482,17 +569,24 @@ def write_outputs(pr, pages, auto, final, sizes):
         boxes = "".join(f'<div class="b" style="left:{r["box"][0] * k:.0f}px;top:{r["box"][1] * k:.0f}px;'
                         f'width:{(r["box"][2] - r["box"][0]) * k:.0f}px;height:{(r["box"][3] - r["box"][1]) * k:.0f}px"></div>'
                         for r in d["regions"])
+        # boxes that break the layout rules (rules.py): dashed, with the rule's number
+        boxes += "".join(f'<div class="fl" title="{html.escape(q["why"])}" style="left:{q["box"][0] * k:.0f}px;'
+                         f'top:{q["box"][1] * k:.0f}px;width:{(q["box"][2] - q["box"][0]) * k:.0f}px;'
+                         f'height:{(q["box"][3] - q["box"][1]) * k:.0f}px">{q["rule"]}</div>' for q in d["flags"])
         tag = " <b>(nothing to read)</b>" if d["none_here"] else (" <b>(edited)</b>" if d["edited"] else "")
         tag += "" if d["regions"] or d["none_here"] else ' <b style="color:#b00">(nothing found)</b>'
+        tag += f' <b style="color:#06c">({len(d["flags"])} against the layout rules)</b>' if d["flags"] else ""
         cards.append(f'<div class="c"><div class="p" style="width:260px;height:{d["h"] * k:.0f}px">'
                      f'<img src="{d["img"]}" width="260">{boxes}</div><div>{d["label"]}{tag}</div></div>')
     open(os.path.join(pr.folder, "overview.html"), "w", encoding="utf8").write(
         '<!DOCTYPE html><html><head><meta charset="utf-8"><title>The areas - all pages</title><style>'
         "body{font-family:Arial,sans-serif;margin:16px}.c{display:inline-block;vertical-align:top;margin:6px;"
         "width:262px;font-size:13px}.p{position:relative;border:1px solid #999}.p img{display:block}"
-        ".b{position:absolute;border:2px solid #e00;background:rgba(255,0,0,.12)}</style></head><body>"
+        ".b{position:absolute;border:2px solid #e00;background:rgba(255,0,0,.12)}"
+        ".fl{position:absolute;border:2px dashed #06c;color:#06c;font-size:11px;font-weight:bold}</style></head><body>"
         f"<h2>The areas read as {proj['name']}, every page</h2><p>To change them open "
-        '<a href="editor.html">editor.html</a>.</p>' + "".join(cards) + "</body></html>")
+        '<a href="editor.html">editor.html</a>. Blue dashed: a box against the layout rules (its rule\'s number; '
+        "work/layout_flags.json says why).</p>" + "".join(cards) + "</body></html>")
 
 
 def run(pr, pages, log=print):
@@ -506,6 +600,8 @@ def run(pr, pages, log=print):
         return ink_cache[pg["id"]]
 
     auto, layers, check = {}, {}, {}
+    ef = edited_file(pr)
+    edited = json.load(open(ef, encoding="utf8")) if ef else None
     order = sorted(pr["printings"], key=lambda p: p["areas"]["mode"] == "match")   # (a reference is found first)
     for p in order:
         pgs = [g for g in pages if g["printing"] == p["key"]]
@@ -516,13 +612,7 @@ def run(pr, pages, log=print):
             layers.update(lay)
         elif mode == "match":
             ref = pr.printing(p["areas"]["reference"])
-            words = []
-            for g in (g for g in pages if g["printing"] == ref["key"]):
-                for r in auto.get(g["id"], []):
-                    b = r["box"]
-                    for l in layers.get(g["id"], []):
-                        if b[0] <= (l["box"][0] + l["box"][2]) / 2 <= b[2] and b[1] <= (l["box"][1] + l["box"][3]) / 2 <= b[3]:
-                            words += [w["t"] for w in l["words"]]
+            words = reference_words(pr, ref, pages, auto, layers, edited)
             if p["areas"].get("reference_text"):
                 words += open(pr.path(p["areas"]["reference_text"]), encoding="utf8").read().split()
             auto.update(match_areas(pr, p, pgs, words, check))
@@ -538,11 +628,19 @@ def run(pr, pages, log=print):
             pdf = pdfium.PdfDocument(pr.path(p["pdf"]))
             for g in pgs:
                 layers[g["id"]] = page_lines(pdf, g["pdf_page"] - 1, p.get("dpi", 400))
-    ef = edited_file(pr)
-    edited = json.load(open(ef, encoding="utf8")) if ef else None
     final = merge(auto, edited)
     keep = {g["id"] for g in pages if pr.printing(g["printing"])["areas"].get("columns") is False}
+    keep |= as_last_time(pr, final)
+    # "layout_rules" (rules.py): the areas of a Vilna-style page made by its rules (the program's) or checked (drawn
+    # by hand); those pages' boxes are used as they are: no columns cut, no snapping
+    from . import rules
+    ruled = rules.apply(pr, pages, final, layers, log)
+    keep |= ruled
+    from . import footnotes            # (the printer's footnotes the rules found: read as their own text)
+    footnotes.make(pr, layers, log)
     columns_only(pr, final, keep)
+    from . import snap                 # ("snap_lines": the boxes grown to whole lines at top and bottom: snap.py)
+    snap.apply(pr, pages, final, log, skip=ruled)
     if edited:
         log_edits(pr, pages, auto, edited, ef)
     write_outputs(pr, pages, auto, final, thumbs(pr, pages))

@@ -60,12 +60,29 @@
   #text span.note-start::before { content: "[" attr(data-label) ": "; font-family: Arial, sans-serif; font-size: 11px; color: #1b4f8a; }
   #text span.note-end::after { content: " ]"; font-family: Arial, sans-serif; font-size: 11px; color: #1b4f8a; }
   #text p { margin: 0 0 10px; }
+  /* the page being looked at, line by line as printed in that printing */
+  #pageText { direction: rtl; text-align: right; font-family: "Times New Roman", "David", serif; font-size: 20px; line-height: 1.6; }
+  #pageText .pln { padding: 0 6px; border-right: 3px solid transparent; cursor: pointer; white-space: nowrap; overflow-x: auto; }
+  #pageText .pln:hover { background: #f4f4f4; }
+  #pageText .pln.curline { background: #fff4d6; border-right-color: #f80; }
+  #pageText .pln.hi { outline: 1px dashed #06c; }
+  #pageText .pln.empty { color: #bbb; }
+  #pageText .gap { height: 8px; border-top: 1px dashed #ccc; margin-top: 8px; }
+  #pageText .plab { direction: ltr; text-align: left; font-family: Arial, sans-serif; font-size: 12px; color: #666; }
+  #pageText span { padding: 0 1px; border-radius: 3px; }
+  #pageText span.flag { border-bottom: 2px solid #d33; cursor: pointer; }
+  #pageText span.done { border-bottom: 2px solid #2a2; }
+  #pageText span.cur { background: #ffe066; }
+  #pageText span.vil { color: #1a5fb4; }
+  #textMode { float: right; font-size: 13px; }
+  .lnhere { position: absolute; border: 2px solid #06c; background: rgba(0, 100, 255, .15); pointer-events: none; }
   .pic { margin-bottom: 12px; }
   .pic .lab { font-size: 14px; color: #555; margin-bottom: 3px; }
   .pic .frame { position: relative; display: inline-block; border: 1px solid #999; }
   .pic .scroll { max-width: 100%; overflow-x: auto; }
   .pic img { display: block; }
   .pic .mark { position: absolute; border: 2px solid #e00; box-shadow: 0 0 0 2000px rgba(255,255,255,.0); }
+  .pic .mark.approx { border: 2px dashed #e8a000; background: rgba(255, 200, 0, .10); }
   #opts { direction: rtl; display: flex; flex-wrap: nowrap; gap: 8px; }
   #opts button { font-family: "Times New Roman", "David", serif; font-size: 24px; direction: rtl; }
   #opts button .k { font-family: Arial; font-size: 12px; color: #777; margin-left: 6px; }
@@ -88,6 +105,30 @@
   #nonehere { position: absolute; inset: 0; background: rgba(120,120,120,.45); display: none; color: #fff; font-size: 24px;
             font-weight: bold; align-items: center; justify-content: center; }
   .keys { font-size: 13px; color: #555; line-height: 1.6; }
+  #pageNote { width: 100%; box-sizing: border-box; font-size: 15px; min-height: 52px; margin-top: 6px; }
+  .noteBox { background: #fff8e1; border: 1px solid #e0c060; border-radius: 6px; padding: 4px 6px; }
+  .noteBox label { font-weight: bold; font-size: 13px; display: block; margin-bottom: 2px; }
+  .noteBox textarea { width: 100%; box-sizing: border-box; font-size: 15px; min-height: 40px; }
+  #answerRow { display: flex; gap: 10px; align-items: stretch; margin: 10px 0; }
+  #answerRow > #row { flex: 1 1 auto; min-width: 0; margin: 0; flex-wrap: wrap; overflow-x: visible; }
+  #answerRow #opts { max-width: 100%; overflow-x: auto; }
+  #wordNoteBox { flex: 0 0 240px; }
+  #wordNoteBox textarea { min-height: 38px; resize: vertical; }
+  @media (max-width: 800px) {
+    #answerRow { flex-direction: column; }
+    #wordNoteBox { flex: none; }
+  }
+  #pageNoteBox { margin-top: 8px; }
+  #zoom { display: none; position: fixed; inset: 0; z-index: 100; background: #333; }
+  #zoom.open { display: block; }
+  #zoomBar { position: absolute; top: 0; left: 0; right: 0; z-index: 2; background: #fff; padding: 6px 8px;
+             display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  #zoomBar .hint { font-size: 12px; color: #555; }
+  #zoomScroll { position: absolute; top: 48px; left: 0; right: 0; bottom: 0; overflow: auto; touch-action: none; cursor: grab; }
+  #zoomInner { position: relative; margin: 0 auto; }
+  #zoomInner img { display: block; width: 100%; user-select: none; -webkit-user-drag: none; }
+  #zoomInner .zb { position: absolute; border: 2px solid #e00; background: rgba(255, 0, 0, .06); pointer-events: none; }
+  #zoomInner .zh { position: absolute; border: 2px solid #f80; background: rgba(255, 150, 0, .30); pointer-events: none; }
   kbd { border: 1px solid #aaa; border-radius: 3px; padding: 0 4px; background: #f7f7f7; font-size: 12px; }
 </style>
 </head>
@@ -111,11 +152,14 @@
       <div id="peek" onclick="openPage(true)" title="Show the whole page"><img id="peekImg"><span>Show the whole page</span></div>
       <div id="pics"></div>
       <div id="answerLine"></div>
-      <div id="row">
+      <div id="answerRow"><div id="row">
         <div id="opts"></div>
         <input id="typed" dir="rtl" placeholder="type the right word">
         <button onclick="typedAnswer()">Use this</button>
         <button onclick="answer('', 'no word')" title="Delete key">No word here</button>
+      </div>
+        <div class="noteBox" id="wordNoteBox"><label for="wordNote">Note on this word</label>
+          <textarea id="wordNote" dir="auto" oninput="noteWord(this.value)" placeholder="A comment, not the word: &quot;a line is missing here&quot;, &quot;doubled&quot;..."></textarea></div>
       </div>
       <details class="keys"><summary>? What does the percent mean</summary>
         <p id="explain"></p>
@@ -125,7 +169,9 @@
         <kbd>T</kbd> type a correction &nbsp; <kbd>Delete</kbd> no word here &nbsp; <kbd>N</kbd>/<kbd>&darr;</kbd> next unsure word
         &nbsp; <kbd>&uarr;</kbd> previous &nbsp; <kbd>Ctrl</kbd>+<kbd>S</kbd> save</p>
     </div>
-    <div class="panel" id="textPanel"><h2>The text as it now stands. Red underline: unsure; green: answered; <span style="color:#1b4f8a;font-size:80%">small and blue: a note in smaller letters, not the author's own words;</span> <span id="filledKey"></span></h2><div id="text"></div></div>
+    <div class="panel" id="textPanel"><button id="textMode" onclick="toggleTextMode()">Whole text</button>
+      <h2><span id="textHead">The text of this page, line by line as printed (tap a line to see it on the page).</span> Red underline: unsure; green: answered; <span style="color:#1b4f8a;font-size:80%">small and blue: a note in smaller letters, not the author's own words;</span> <span id="filledKey"></span></h2>
+      <div id="pageText"></div><div id="text" style="display:none"></div></div>
   </div>
   <div class="panel" id="pagePanel">
     <button id="closePage" onclick="openPage(false)">Close &times;</button>
@@ -134,11 +180,26 @@
       <button id="pageBtn" onclick="flipPage()">Show the other printing</button>
       <button id="drawBtn" onclick="toggleDraw()">Draw a new box</button>
       <button onclick="delSel()">Delete the chosen box</button>
+      <button onclick="openZoom()" title="The whole page, full screen: zoom in and move around">Full screen &amp; zoom</button>
     </div>
     <div id="stage"><img id="img"><div id="nonehere">NONE ON THIS PAGE</div></div>
     <p class="keys">Drag a box's middle to move it, an edge to make it bigger or smaller. A changed box is saved with
       your answers (regions_edited.json); the program then reads the page again.</p>
+    <div class="noteBox" id="pageNoteBox"><label for="pageNote">Note on this page</label>
+      <textarea id="pageNote" dir="auto" oninput="notePage(this.value)" placeholder="For example &quot;a line is missing here&quot;, &quot;wrong area&quot;, &quot;this box should go on down the other side&quot;. Saved with your answers."></textarea></div>
   </div>
+</div>
+<div id="zoom">
+  <div id="zoomBar">
+    <button onclick="zoomBy(1.4)">Zoom in +</button>
+    <button onclick="zoomBy(1 / 1.4)">Zoom out &minus;</button>
+    <button onclick="zoomFit()">Whole page</button>
+    <button id="zoomFlip" onclick="flipPage(); openZoom()">Show the other printing</button>
+    <span class="hint">Mouse wheel or two fingers to zoom; drag to move around. Red: the areas read; orange: this word.</span>
+    <span style="flex:1"></span>
+    <button class="main" onclick="closeZoom()">Close &times;</button>
+  </div>
+  <div id="zoomScroll"><div id="zoomInner"><img id="zoomImg" draggable="false"></div></div>
 </div>
 <script>
 let D = window.REVIEW;
@@ -147,7 +208,7 @@ async function start() {
   if (!D) D = await (await fetch('data.json')).json();
   init();
 }
-let PROJ, ITEMS, PAGES, AKEY, RKEY, ans = {}, ed = {}, cur = 0, pageSide = 0, sel = -1, drawing = false, scale = 1;
+let CKEY, cmts = {}, NKEY, notes = {}, PROJ, ITEMS, PAGES, AKEY, RKEY, ans = {}, ed = {}, cur = 0, pageSide = 0, sel = -1, drawing = false, scale = 1;
 const byPage = {};
 
 function init() {
@@ -156,11 +217,16 @@ function init() {
   AKEY = 'review:' + PROJ.key; RKEY = 'areas-editor:' + PROJ.key + (PROJ.version ? ':' + PROJ.version : '');   // (the same store as editor.html's boxes)
   try { ans = JSON.parse(localStorage.getItem(AKEY) || '{}'); } catch (e) { ans = {}; }
   try { ed = JSON.parse(localStorage.getItem(RKEY) || '{}'); } catch (e) { ed = {}; }
+  NKEY = 'review-notes:' + PROJ.key;                      // (a note on a page, by the page's id)
+  try { notes = JSON.parse(localStorage.getItem(NKEY) || '{}'); } catch (e) { notes = {}; }
+  CKEY = 'review-word-notes:' + PROJ.key;                 // (a note on a word, by the word's id: apart from its answer)
+  try { cmts = JSON.parse(localStorage.getItem(CKEY) || '{}'); } catch (e) { cmts = {}; }
   document.getElementById('title').textContent = PROJ.title;
   document.title = PROJ.title;
   document.getElementById('explain').textContent = D.explain || '';
   document.getElementById('filledKey').textContent = D.filled_key || '';
   buildText();
+  if (!D.page_lines) toggleTextMode();          // (a package made before the page's lines were kept: the whole text)
   const mx = Object.entries(D.strengths || {}).map(([s, v]) => '<b>' + ((D.source_names || {})[s] || s) + '</b>: right ' +
     Math.round(v.right * 100) + '%' + (v.mixes_up.length ? '; ' + v.mixes_up.slice(0, 3).join(', ').replace(/: \d+/g, '') : ''));
   document.getElementById('mixups').innerHTML = 'What we learned about each reader:<br>' + mx.join('<br>');
@@ -198,6 +264,58 @@ function buildText() {
   });
   T.appendChild(p);
 }
+// the page being looked at, line by line (D.page_lines), the default; the whole running text behind a button
+let textMode = 'page', hiLine = -1;
+function toggleTextMode() {
+  textMode = textMode === 'page' ? 'whole' : 'page';
+  const whole = textMode === 'whole';
+  document.getElementById('text').style.display = whole ? '' : 'none';
+  document.getElementById('pageText').style.display = whole ? 'none' : '';
+  document.getElementById('textMode').textContent = whole ? 'This page only' : 'Whole text';
+  document.getElementById('textHead').textContent = whole ? 'The whole text as it now stands.' :
+    'The text of this page, line by line as printed (tap a line to see it on the page).';
+  if (whole) markText(); else renderPageText();
+}
+function renderPageText() {
+  const P = document.getElementById('pageText'), pc = curPic(), it = ITEMS[cur];
+  P.innerHTML = '';
+  const lines = pc && (D.page_lines || {})[pc.page];
+  if (!lines) { P.textContent = 'There is no picture of a page for this word.'; return; }
+  const flagAt = {}, vil = new Set(D.filled || []);
+  ITEMS.forEach((x, i) => flagAt[x.k] = i);
+  const lab = document.createElement('div'); lab.className = 'plab'; lab.textContent = byPage[pc.page].label; P.appendChild(lab);
+  // this word's line: the line it is on, or (a word this printing does not have) the line its picture marks
+  const ov = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+  let curJ = lines.findIndex(ln => ln.ks.includes(it.k));
+  if (curJ < 0 && pc.at) {
+    let best = 0;
+    lines.forEach((ln, j) => { const o = ov(ln.box, pc.at); if (o > best) { best = o; curJ = j; } });
+  }
+  let last = null, curEl = null;
+  lines.forEach((ln, j) => {
+    if (last !== null && ln.region !== last) { const g = document.createElement('div'); g.className = 'gap'; P.appendChild(g); }
+    last = ln.region;
+    const d = document.createElement('div');
+    d.className = 'pln' + (j === hiLine ? ' hi' : '') + (ln.ks.length ? '' : ' empty');
+    if (!ln.ks.length) d.textContent = '\u00b7 \u00b7 \u00b7';
+    ln.ks.forEach(k => {
+      const i = flagAt[k], s = document.createElement('span');
+      s.textContent = i !== undefined && ans[ITEMS[i].id] ? (ans[ITEMS[i].id].answer || '\u2205') : (D.text[k] || '\u2205');
+      if (vil.has(k)) s.className = 'vil';
+      if (i !== undefined) {
+        s.className += ans[ITEMS[i].id] ? ' flag done' : ' flag';
+        if (i === cur) s.className += ' cur';
+        s.onclick = e => { e.stopPropagation(); show(i); };
+      }
+      d.appendChild(s); d.appendChild(document.createTextNode(' '));
+    });
+    if (j === curJ) { d.classList.add('curline'); curEl = d; }
+    d.onclick = () => { hiLine = j; renderPageText(); drawPage(); if (window.innerWidth <= 800) openPage(true); };
+    P.appendChild(d);
+  });
+  const T = document.getElementById('textPanel');      // (scroll the text panel only, not the whole page)
+  if (curEl && hiLine < 0) T.scrollTop = curEl.offsetTop - T.offsetTop - T.clientHeight / 2;
+}
 function markText() {
   document.querySelectorAll('#text span.cur').forEach(s => s.classList.remove('cur'));
   const it = ITEMS[cur], s = document.getElementById('w' + it.k);
@@ -215,18 +333,22 @@ function show(i) {
   cur = Math.max(0, Math.min(ITEMS.length - 1, i)); sel = -1; drawing = false;
   const it = ITEMS[cur], a = ans[it.id];
   document.getElementById('where').textContent = 'Word ' + it.n + ' of ' + ITEMS.length +
-    ' - our program is ' + Math.round(it.conf * 100) + '% sure of its choice' +
+    ' - our program reads \u201c' + (it.word || 'no word') + '\u201d, ' + Math.round(it.conf * 100) + '% sure' +
     (it.filled ? ' (' + it.filled + ')' : '') + (it.note ? ' - in a note (' + it.note + '), not the author\'s own words' : '');
   const P = document.getElementById('pics'); P.innerHTML = '';
   it.pictures.forEach(pc => {
     const d = document.createElement('div'); d.className = 'pic';
-    d.innerHTML = '<div class="lab">' + pc.printing + (pc.near ? ' (not read here: the word beside it is marked)' : pc.whole_line ? ' (the whole line is marked)' : '') + '</div>';
+    // (approx: the word was not found with confidence in this printing, so only its likely line is marked, lightly;
+    // packages made before this have near / whole_line instead)
+    d.innerHTML = '<div class="lab">' + pc.printing + (pc.approx ? (pc.lacks ? ' (this printing has no word read here; its place is approximate: the line is marked lightly)' :
+      ' (this printing\'s place is approximate: the line is marked lightly)') :
+      pc.near ? ' (not read here: the word beside it is marked)' : pc.whole_line ? ' (the whole line is marked)' : '') + '</div>';
     const fr = document.createElement('div'); fr.className = 'frame';
     const img = new Image(); img.src = pc.img;
     // never smaller than the picture itself (it is cut at full sharpness); up to twice, as the panel allows
     const show2 = Math.max(1, Math.min(2, (P.clientWidth - 20) / pc.w));
     img.style.width = Math.round(pc.w * show2) + 'px';
-    const m = document.createElement('div'); m.className = 'mark';
+    const m = document.createElement('div'); m.className = 'mark' + (pc.approx ? ' approx' : '');
     const b = pc.box, pad = 3;
     Object.assign(m.style, {left: (b[0] * show2 - pad) + 'px', top: (b[1] * show2 - pad) + 'px',
                             width: ((b[2] - b[0]) * show2 + 2 * pad) + 'px', height: ((b[3] - b[1]) * show2 + 2 * pad) + 'px'});
@@ -240,15 +362,21 @@ function show(i) {
     const b = document.createElement('button');
     b.innerHTML = '<span class="k">' + (j + 1) + '</span>' + (f || '(no word)') + '<span class="p">' + Math.round(p * 100) + '%</span>';
     if (a && a.answer === f) b.className = 'picked';
-    b.onclick = () => answer(f, j === 0 ? 'the program\'s choice' : 'chose a reading');
+    b.onclick = () => answer(f, f === it.word ? 'the program\'s choice' : 'chose a reading');
     O.appendChild(b);
   });
+  // (only real words are offered; anything else is typed)
+  const ob = document.createElement('button');
+  ob.textContent = 'other: type it';
+  ob.onclick = () => document.getElementById('typed').focus();
+  O.appendChild(ob);
   document.getElementById('answerLine').innerHTML = a ? 'Your answer: <b dir="rtl">' + (a.answer || '(no word)') + '</b>' :
     'The program chose: <b dir="rtl">' + (it.word || '(no word)') + '</b>. Is it right?';
   document.getElementById('typed').value = '';
+  document.getElementById('wordNote').value = cmts[it.id] || '';
   const open = ITEMS.filter(x => !ans[x.id]).length;
   document.getElementById('count').textContent = open + ' still to check, ' + (ITEMS.length - open) + ' answered';
-  pageSide = 0;
+  pageSide = 0; hiLine = -1;
   markText(); drawPage();
   const pc0 = curPic(); if (pc0) document.getElementById('peekImg').src = byPage[pc0.page].img;
 }
@@ -262,6 +390,7 @@ function answer(text, how) {
   const it = ITEMS[cur];
   ans[it.id] = {id: it.id, line: it.line, k: it.k, vote_choice: it.vote_choice, answer: text.trim(), how: how,
                 program: it.word, options: it.options.map(o => o[0]).join(' | '), when: new Date().toISOString()};
+  if (cmts[it.id]) ans[it.id].comment = cmts[it.id];
   localStorage.setItem(AKEY, JSON.stringify(ans));
   const s = document.getElementById('w' + it.k);
   if (s) { s.textContent = text.trim() || '\u2205'; s.classList.add('done'); }
@@ -276,7 +405,7 @@ function typedAnswer() {
 
 // ---------------------------------------------------------------- panel 3: the page and its areas
 function pagesOf(it) { return it.pictures.filter(pc => byPage[pc.page]); }
-function flipPage() { pageSide = (pageSide + 1) % Math.max(1, pagesOf(ITEMS[cur]).length); drawPage(); }
+function flipPage() { pageSide = (pageSide + 1) % Math.max(1, pagesOf(ITEMS[cur]).length); hiLine = -1; drawPage(); }
 function curPic() { const ps = pagesOf(ITEMS[cur]); return ps[Math.min(pageSide, ps.length - 1)]; }
 function state(p) {
   return ed[p.id] || {regions: p.regions.map(r => ({box: r.box.slice()})), none_here: p.none_here, edited: p.edited};
@@ -287,9 +416,13 @@ function drawPage() {
   document.getElementById('pageBtn').style.display = pagesOf(ITEMS[cur]).length > 1 ? '' : 'none';
   if (!pc) { img.removeAttribute('src'); return; }
   const p = byPage[pc.page];
+  const nt = document.getElementById('pageNote');
+  if (nt.dataset.page !== p.id) { nt.dataset.page = p.id; nt.value = (notes[p.id] || {}).text || ''; }
+  document.querySelector('#pageNoteBox label').textContent = 'Note on this page (' + (p.label || p.id) + ')';
+  if (textMode === 'page') renderPageText();
   img.onload = () => {
     scale = img.width / p.w;
-    st.querySelectorAll('.box,.here').forEach(b => b.remove());
+    st.querySelectorAll('.box,.here,.lnhere').forEach(b => b.remove());
     const s = state(p);
     document.getElementById('nonehere').style.display = s.none_here ? 'flex' : 'none';
     document.getElementById('drawBtn').className = drawing ? 'on' : '';
@@ -302,6 +435,8 @@ function drawPage() {
     });
     const h = document.createElement('div'); h.className = 'here';
     place(h, pc.at.map((v, j) => v + (j < 2 ? -4 : 4))); st.appendChild(h);
+    const ln = hiLine >= 0 && ((D.page_lines || {})[pc.page] || [])[hiLine];     // (the line tapped in the text)
+    if (ln) { const q = document.createElement('div'); q.className = 'lnhere'; place(q, ln.box.map((v, j) => v + (j < 2 ? -3 : 3))); st.appendChild(q); }
   };
   img.style.width = Math.min(560, document.getElementById('stage').parentElement.clientWidth - 30) + 'px';
   if (img.getAttribute('src') === p.img) img.onload(); else img.src = p.img;
@@ -355,6 +490,91 @@ document.getElementById('stage').addEventListener('mousedown', e => {
   };
   document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
 });
+function noteWord(v) {
+  const it = ITEMS[cur]; if (!it) return;
+  if (v.trim()) cmts[it.id] = v; else delete cmts[it.id];
+  if (ans[it.id]) { if (v.trim()) ans[it.id].comment = v; else delete ans[it.id].comment; localStorage.setItem(AKEY, JSON.stringify(ans)); }
+  localStorage.setItem(CKEY, JSON.stringify(cmts));
+}
+// (the answers with the notes on words: a note on a word not answered goes as an entry with no answer)
+function allAnswers() {
+  // (only the answers to this build's words, each with the build's id: answers kept in the browser from an earlier
+  // page are never sent again)
+  const mine = new Set(ITEMS.map(x => x.id));
+  const out = Object.values(ans).filter(a => mine.has(a.id))
+    .map(a => Object.assign({}, a, cmts[a.id] ? {comment: cmts[a.id]} : {}, {build: D.build || ''}));
+  for (const id of Object.keys(cmts)) if (!ans[id]) {
+    const it = ITEMS.find(x => x.id === id); if (!it) continue;
+    out.push({id: id, build: D.build || '', line: it.line, k: it.k, vote_choice: it.vote_choice, answer: null, how: 'a note only',
+              program: it.word, comment: cmts[id], when: new Date().toISOString()});
+  }
+  return out;
+}
+function notePage(v) {
+  const pc = curPic(); if (!pc) return;
+  const p = byPage[pc.page];
+
+  if (v.trim()) notes[p.id] = {page: p.id, text: v, when: new Date().toISOString()};
+  else delete notes[p.id];
+  localStorage.setItem(NKEY, JSON.stringify(notes));
+}
+
+// ---------------------------------------------------------------- the whole page, full screen, to zoom into
+let zoomZ = 1, zoomFitW = 1;
+function openZoom() {
+  const pc = curPic(); if (!pc) return;
+  const p = byPage[pc.page], Z = document.getElementById('zoom'), im = document.getElementById('zoomImg');
+  Z.classList.add('open');
+  document.getElementById('zoomFlip').style.display = pagesOf(ITEMS[cur]).length > 1 ? '' : 'none';
+  const sc = document.getElementById('zoomScroll');
+  zoomFitW = Math.min(sc.clientWidth - 8, (sc.clientHeight - 8) * p.w / p.h);
+  const inner = document.getElementById('zoomInner');
+  inner.querySelectorAll('.zb,.zh').forEach(b => b.remove());
+  const pct = (box, cls) => {
+    const b = document.createElement('div'); b.className = cls;
+    Object.assign(b.style, {left: box[0] / p.w * 100 + '%', top: box[1] / p.h * 100 + '%',
+                            width: (box[2] - box[0]) / p.w * 100 + '%', height: (box[3] - box[1]) / p.h * 100 + '%'});
+    inner.appendChild(b);
+  };
+  state(p).regions.forEach(r => pct(r.box, 'zb'));
+  pct(pc.at.map((v, j) => v + (j < 2 ? -4 : 4)), 'zh');
+  if (im.getAttribute('src') !== p.img) im.src = p.img;
+  zoomZ = 1; setZoom(1);
+}
+function closeZoom() { document.getElementById('zoom').classList.remove('open'); }
+function setZoom(z, cx, cy) {         // (cx, cy: the point on the screen that stays in place)
+  const sc = document.getElementById('zoomScroll'), inner = document.getElementById('zoomInner');
+  const r = sc.getBoundingClientRect();
+  if (cx === undefined) { cx = r.left + sc.clientWidth / 2; cy = r.top + sc.clientHeight / 2; }
+  const old = inner.offsetWidth || 1;
+  const fx = (sc.scrollLeft + cx - r.left - inner.offsetLeft) / old, fy = (sc.scrollTop + cy - r.top) / (inner.offsetHeight || 1);
+  zoomZ = Math.max(1, Math.min(8, z));
+  inner.style.width = Math.round(zoomFitW * zoomZ) + 'px';
+  sc.scrollLeft = fx * inner.offsetWidth + inner.offsetLeft - (cx - r.left);
+  sc.scrollTop = fy * inner.offsetHeight - (cy - r.top);
+}
+function zoomBy(k, cx, cy) { setZoom(zoomZ * k, cx, cy); }
+function zoomFit() { setZoom(1); }
+(function zoomControls() {
+  const sc = document.getElementById('zoomScroll'), pts = new Map();
+  let pinch = null;
+  sc.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); },
+                      {passive: false});
+  sc.addEventListener('pointerdown', e => { sc.setPointerCapture(e.pointerId); pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = {d: Math.hypot(a.x - b.x, a.y - b.y), z: zoomZ}; } });
+  sc.addEventListener('pointermove', e => {
+    const q = pts.get(e.pointerId); if (!q) return;
+    if (pts.size === 1) { sc.scrollLeft -= e.clientX - q.x; sc.scrollTop -= e.clientY - q.y; }
+    pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    if (pts.size === 2 && pinch) {
+      const [a, b] = [...pts.values()];
+      setZoom(pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / Math.max(1, pinch.d), (a.x + b.x) / 2, (a.y + b.y) / 2);
+    }
+  });
+  const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; };
+  sc.addEventListener('pointerup', up); sc.addEventListener('pointercancel', up);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeZoom(); });
+})();
 function toggleDraw() { drawing = !drawing; drawPage(); }
 function delSel() {
   if (sel < 0) { alert('First click a box to choose it.'); return; }
@@ -366,13 +586,15 @@ function delSel() {
 document.addEventListener('keydown', e => {
   const typing = e.target.id === 'typed';
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
+  if (['pageNote', 'wordNote'].includes(e.target.id)) { if (e.key === 'Escape') e.target.blur(); return; }   // (writing a note)
+  if (document.getElementById('zoom').classList.contains('open')) return;               // (the full-screen page)
   if (typing) {
     if (e.key === 'Enter') { e.preventDefault(); typedAnswer(); }
     if (e.key === 'Escape') e.target.blur();
     return;
   }
   const it = ITEMS[cur];
-  if (/^[1-4]$/.test(e.key) && it.options[+e.key - 1]) { answer(it.options[+e.key - 1][0], +e.key === 1 ? 'the program\'s choice' : 'chose a reading'); }
+  if (/^[1-4]$/.test(e.key) && it.options[+e.key - 1]) { answer(it.options[+e.key - 1][0], it.options[+e.key - 1][0] === it.word ? 'the program\'s choice' : 'chose a reading'); }
   else if (e.key === 'Enter') { e.preventDefault(); answer(it.word, 'the program\'s choice'); }
   else if (e.key === 't' || e.key === 'T' || e.key === '/') { e.preventDefault(); document.getElementById('typed').focus(); }
   else if (e.key === 'Delete') { if (sel >= 0) delSel(); else answer('', 'no word'); }
@@ -386,7 +608,7 @@ async function offline() {
   const st = document.getElementById('status'); st.textContent = 'Preparing the download...';
   const files = [['review.html', await (await fetch(location.pathname)).arrayBuffer()],
                  ['data.js', new TextEncoder().encode('window.REVIEW = ' + JSON.stringify(D) + ';\n')],
-                 ['my_answers_so_far.json', new TextEncoder().encode(JSON.stringify({answers: Object.values(ans)}))]];
+                 ['my_answers_so_far.json', new TextEncoder().encode(JSON.stringify({answers: allAnswers(), page_comments: Object.values(notes)}))]];
   const imgs = new Set();
   D.items.forEach(it => it.pictures.forEach(p => imgs.add(p.img)));
   D.pages.forEach(p => imgs.add(p.img));
@@ -421,7 +643,14 @@ function uploadAnswers(inp) {
   const f = inp.files[0]; if (!f) return;
   f.text().then(t => {
     let n = 0;
-    try { for (const a of (JSON.parse(t).answers || [])) if (a && a.id) { ans[a.id] = a; n++; } }
+    try { const g = JSON.parse(t);
+          for (const a of (g.answers || [])) if (a && a.id) {
+            if (a.comment) cmts[a.id] = a.comment;
+            if (a.answer !== null && a.answer !== undefined) { ans[a.id] = a; n++; }
+          }
+          localStorage.setItem(CKEY, JSON.stringify(cmts));
+          for (const q of (g.page_comments || [])) if (q && q.page) notes[q.page] = q;
+          localStorage.setItem(NKEY, JSON.stringify(notes)); }
     catch (e) { alert('That file is not a file of answers from this page.'); return; }
     localStorage.setItem(AKEY, JSON.stringify(ans)); buildText(); show(cur);
     document.getElementById('status').textContent = n + ' answer(s) added from ' + f.name + '.';
@@ -435,8 +664,8 @@ function download(name, obj) {
   a.download = name; a.click();
 }
 async function save() {
-  const answers = {about: 'Answers from the review page', project: PROJ.key, saved: new Date().toISOString(),
-                   answers: Object.values(ans)};
+  const answers = {about: 'Answers from the review page', project: PROJ.key, build: D.build || '', saved: new Date().toISOString(),
+                   answers: allAnswers(), page_comments: Object.values(notes)};
   // the areas: every page changed before (from the package) and every page changed here
   const touched = Object.keys(ed).filter(id => ed[id].touched);
   let regions = null;
@@ -451,13 +680,15 @@ async function save() {
   }
   if (API) {
     const r = await fetch(API, {method: 'POST', headers: {'Content-Type': 'application/json'},
-                                body: JSON.stringify({answers, regions})});
+                                body: JSON.stringify({answers, regions, page_comments: answers.page_comments})});
     document.getElementById('status').textContent = r.ok ? 'Saved.' : 'Could not save - please try again.';
     return;
   }
   download('review_decisions.json', answers);
   if (regions) setTimeout(() => download('regions_edited.json', regions), 400);
-  document.getElementById('status').textContent = 'Saved ' + answers.answers.length + ' answer(s)' +
+  document.getElementById('status').textContent = 'Saved ' + answers.answers.filter(a => a.answer !== null).length + ' answer(s)' +
+    (Object.keys(cmts).length ? ', ' + Object.keys(cmts).length + ' note(s) on words' : '') +
+    (answers.page_comments.length ? ', ' + answers.page_comments.length + ' note(s)' : '') +
     (regions ? ' and the changed boxes' : '') + ' to your Downloads.';
 }
 start();

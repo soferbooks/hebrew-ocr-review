@@ -230,3 +230,47 @@ def test_traced_shape_reads_only_what_is_inside(tmp_path):
     edited = {"pages": {"A_1": {"edited": True, "regions": [{"box": box, "poly": poly}, {"box": [1, 2, 30, 40]}]}}}
     m = areas.merge({"A_1": []}, edited)
     assert m["A_1"]["regions"][0]["poly"] == poly and "poly" not in m["A_1"]["regions"][1]
+
+
+def test_an_answer_survives_its_line_cut_again(tmp_path):
+    """A review answer on a line whose box is then cut by a new edge (the line gets a new id): it goes to the word at
+    the same place with the same reading, and is kept by the new line from then on."""
+    pr = make_project(tmp_path)
+    pages = make_pages(pr, log=lambda *a: None)
+    json.dump({p["id"]: p["printing"] for p in pages}, open(os.path.join(pr.work, "pages_index.json"), "w"))
+
+    def boxes(right):
+        json.dump({"project": "synthetic", "pages": {pid: {"edited": True, "regions": [{"box": [60, 100, right, 600]}]}
+                                                    for pid in ("A_1", "B_1")}},
+                  open(tmp_path / "regions_edited.json", "w"))
+        areas.run(pr, pages, log=lambda *a: None)
+        regions = json.load(open(tmp_path / "regions.json", encoding="utf8"))["pages"]
+        lines = ocr.make_lines(pr, regions, pages)
+        fake_readings(pr, lines, {})
+        return lines
+
+    old_lines = boxes(1140)
+    out = merge.run(pr, pages, log=lambda *a: None)
+    w = next(x for x in out if x["word"] == "חכמים")
+    json.dump({"answers": [{"id": f"{w['line']}|{w['k']}|{w['vote_choice']}", "line": w["line"], "k": w["k"],
+                            "vote_choice": w["vote_choice"], "answer": "החכמים"}]},
+              open(tmp_path / "review_decisions.json", "w", encoding="utf8"), ensure_ascii=False)
+    new_lines = boxes(1000)                     # the right edge now cuts through every line ("letters" to x 1040)
+    assert not {l["id"] for l in new_lines} & {l["id"] for l in old_lines if l["printing"] == "a"}
+    out = merge.run(pr, pages, log=lambda *a: None)
+    got = [x for x in out if x["how"] == "settled by hand"]
+    assert len(got) == 1 and got[0]["word"] == "החכמים" and got[0]["vote_choice"] == "חכמים"
+    kept = json.load(open(tmp_path / "review_decisions.json", encoding="utf8"))["answers"][0]
+    assert kept["line"] == got[0]["line"] and kept["where"][0] == "A_1"
+
+
+def test_an_answer_with_no_word_left_there_is_dropped():
+    from hebrew_ocr_review.merge import find_moved
+    a = {"line": "A_1_100_100_900_140", "k": 3, "vote_choice": "חכמים", "answer": "החכמים",
+         "where": ["A_1", 400, 100, 480, 140]}
+    near = ({"vote_choice": "חכמים", "word": "חכמים", "line": "A_1_100_100_700_140", "k": 3}, ["A_1", 405, 100, 478, 140])
+    other = ({"vote_choice": "אמר", "word": "אמר", "line": "A_1_100_100_700_140", "k": 4}, ["A_1", 300, 100, 380, 140])
+    assert find_moved(a, [other, near]) is near[0]
+    assert find_moved(a, [other]) is None                      # the word was cut off: the answer is not used
+    far = ({"vote_choice": "חכמים", "word": "חכמים", "line": "A_1_100_300_900_340", "k": 3}, ["A_1", 400, 300, 480, 340])
+    assert find_moved(a, [far]) is None                        # the same word on another line is not it

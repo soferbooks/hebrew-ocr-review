@@ -1,0 +1,12 @@
+{
+"_about": "Where a project's word forms (the lexicon that only chooses between readings) come from when its project file does not say. Paths are inside the library's JSON export (Sefaria's, folders with Hebrew/merged.json or Vilna Edition.json). 'base' is used by every project; a project adds genres with \"word_forms_genres\": [...] and paths with \"word_forms_extra\": [...], or replaces all with \"word_forms_from\", or turns the lexicon off with \"word_forms\": false.",
+"base": ["Mishnah/Seder Zeraim", "Mishnah/Seder Moed", "Mishnah/Seder Nashim", "Mishnah/Seder Nezikin", "Mishnah/Seder Kodashim", "Mishnah/Seder Tahorot",
+  "Mishnah/Rishonim on Mishnah/Bartenura", "Talmud/Bavli/Rishonim on Talmud/Rashi", "Talmud/Bavli/Rishonim on Talmud/Tosafot"],
+"genres": {
+  "talmud_text": ["Talmud/Bavli/Seder Zeraim", "Talmud/Bavli/Seder Moed", "Talmud/Bavli/Seder Nashim", "Talmud/Bavli/Seder Nezikin", "Talmud/Bavli/Seder Kodashim", "Talmud/Bavli/Seder Tahorot"],
+  "rishonim_on_mishnah": ["Mishnah/Rishonim on Mishnah"],
+  "pirkei_avot": ["Mishnah/Rishonim on Mishnah/Bartenura/Seder Nezikin/Bartenura on Pirkei Avot", "Mishnah/Rishonim on Mishnah/Rabbeinu Yonah", "Mishnah/Rishonim on Mishnah/Rambam/Seder Nezikin/Rambam on Pirkei Avot", "Mishnah/Acharonim on Mishnah/Tosafot Yom Tov/Seder Nezikin/Tosafot Yom Tov on Pirkei Avot", "Mishnah/Acharonim on Mishnah/Ikar Tosafot Yom Tov/Seder Nezikin", "Talmud/Bavli/Rishonim on Talmud/Rashi/Seder Nezikin/Rashi on Avot", "Midrash/Aggadah/Avot DeRabbi Natan"],
+  "nefesh_hachayim": ["Jewish Thought/Acharonim/Nefesh HaChayim/Hebrew"],
+  "tanach": ["Tanakh/Torah", "Tanakh/Prophets", "Tanakh/Writings"]
+}
+}

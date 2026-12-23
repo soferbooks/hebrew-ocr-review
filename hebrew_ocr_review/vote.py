@@ -25,6 +25,10 @@ QUOTES = str.maketrans({"״": '"', "“": '"', "”": '"', "„": '"', "׳": "'"
 # what no reading of a Hebrew text holds: direction marks, the engines' stray bars and symbols
 NOISE = re.compile("[^א-ת\"'.,:;()\\[\\]\\-?!\\s]")
 MARK = re.compile(r"^\(?[א-ת]{1,2}\)$|^\*$")
+# a project whose marks are its structure (glosses lettered (א), (ב) ...: "keep_marks" in the project) keeps them,
+# written "(א)"; merge.run sets this from the project
+KEEP_MARKS = False
+KEPT_MARK = re.compile(r"^\(?([א-ת]{1,2})\)$|^\(([א-ת]{1,2})\)?$")
 
 
 def key(w: str) -> str:
@@ -32,11 +36,37 @@ def key(w: str) -> str:
     return "".join(LETTERS.findall(NIKUD.sub("", w)))
 
 
-def tokens(text: str) -> list[str]:
+# (a reference's opening word: the number after it is a chapter's or a page's)
+BOOKS = set("""בראשית שמות ויקרא במדבר דברים יהושע שופטים שמואל מלכים ישעיה ישעי ירמיה ירמי יחזקאל הושע יואל עמוס
+עובדיה יונה מיכה נחום חבקוק צפניה חגי זכריה מלאכי תהלים תהלי משלי איוב קהלת אסתר דניאל עזרא נחמיה דף""".split())
+
+
+def _open_bracket(t) -> bool:
+    """A word opening a bracket it does not close ("(ישעיה"), or a book's name or "דף" whose bracket a reader lost
+    or read as a letter ("וישעיה"): the number after it is the verse's or the page's, not a cross-reference mark."""
+    if not t or any(c in t for c in ")]"):
+        return False
+    if t[0] in "([":
+        return True
+    w = re.sub(r"[^א-ת]", "", t)
+    return w in BOOKS or (w[:1] == "ו" and w[1:] in BOOKS)
+
+
+def tokens(text: str, prev: str | None = None) -> list[str]:
     """A reading cut into words: quote marks made plain (" and '), nikud dropped, a lone punctuation mark joined to
-    the word before it, a cross-reference mark ("א)") left out."""
+    the word before it, a cross-reference mark ("א)") left out - not where it closes a bracket the word before it
+    opened ("(ישעיה יח)": the chapter).  prev: the word before the text (tokens_with)."""
     out: list[str] = []
     for t in NOISE.sub("", NIKUD.sub("", (text or "").translate(QUOTES))).split():
+        before = out[-1] if out else prev
+        if MARK.match(t) and not t.startswith("(") and _open_bracket(before):
+            out.append(t)
+            continue
+        if KEEP_MARKS:
+            m = KEPT_MARK.match(t)
+            if m:
+                out.append("(" + (m.group(1) or m.group(2)) + ")")
+                continue
         if MARK.match(t):
             continue
         if not key(t):
@@ -82,9 +112,14 @@ def _form(forms: Counter) -> str:
     return forms.most_common(1)[0][0]
 
 
-def rover(readings: list[list[str]], words: WordList | None = None, bonus: float = 0.6) -> list[str]:
-    """One line from several engines' readings (each a list of words), word by word."""
-    rs = [r for r in readings if r]
+def rover(readings: list[list[str]], words: WordList | None = None, bonus: float = 0.6,
+          weights: list[float] | None = None) -> list[str]:
+    """One line from several engines' readings (each a list of words), word by word.  ``weights``: how much each
+    reading counts (the project's "line_vote_weights": the engines known to read this print best count more, so a
+    word two good engines read is not voted out by three poor ones that read it each their own way)."""
+    wt = list(weights) if weights else [1.0] * len(readings)
+    both = [(r, w) for r, w in zip(readings, wt) if r]
+    rs, wts = [r for r, _ in both], [w for _, w in both]
     if not rs:
         return []
     ks = [[key(w) for w in r] for r in rs]
@@ -96,9 +131,9 @@ def rover(readings: list[list[str]], words: WordList | None = None, bonus: float
     insf: list[dict] = [dict() for _ in range(len(pk) + 1)]
 
     def add(slot, k, w):
-        slots[slot][k] += 1
-        forms[slot].setdefault(k, Counter())[w] += 1
-    for r, k in zip(rs, ks):
+        slots[slot][k] += cw
+        forms[slot].setdefault(k, Counter())[w] += cw
+    for r, k, cw in zip(rs, ks, wts):
         for tag, i1, i2, j1, j2 in Levenshtein.opcodes(pk, k):
             if tag == "equal":
                 for d in range(i2 - i1):
@@ -108,20 +143,20 @@ def rover(readings: list[list[str]], words: WordList | None = None, bonus: float
                 for d in range(n):
                     add(i1 + d, k[j1 + d], r[j1 + d])
                 for d in range(n, i2 - i1):
-                    slots[i1 + d][""] += 1
+                    slots[i1 + d][""] += cw
                 if j2 - j1 > n:
                     t = tuple(k[j1 + n:j2])
-                    ins[i1 + n][t] += 1
+                    ins[i1 + n][t] += cw
                     insf[i1 + n].setdefault(t, tuple(r[j1 + n:j2]))
             elif tag == "delete":
                 for d in range(i1, i2):
-                    slots[d][""] += 1
+                    slots[d][""] += cw
             elif tag == "insert":
                 t = tuple(k[j1:j2])
-                ins[i1][t] += 1
+                ins[i1][t] += cw
                 insf[i1].setdefault(t, tuple(r[j1:j2]))
     out: list[str] = []
-    n = len(rs)
+    n = sum(wts)
     for s in range(len(pk) + 1):
         if ins[s]:
             t, c = ins[s].most_common(1)[0]
@@ -262,7 +297,7 @@ def tokens_with(items) -> list:
     [(token, extra)] cut as ``tokens`` cuts (punctuation joined to the word before, marks left out)."""
     out: list = []
     for raw, extra in items:
-        ts = tokens(raw)
+        ts = tokens(raw, out[-1][0] if out else None)
         if ts:
             out += [(t, extra) for t in ts]
         elif out:
