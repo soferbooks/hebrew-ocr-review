@@ -232,3 +232,15 @@ def test_a_chapter_number_closing_a_bracket_is_a_word_not_a_mark():
     assert V.tokens("(ישעיה יח) וקץ") == ["(ישעיה", "יח)", "וקץ"]
     assert V.tokens("וישעיה יח) וקץ") == ["וישעיה", "יח)", "וקץ"]       # (the bracket read as a letter)
     assert V.tokens("אמר א) לחלוק") == ["אמר", "לחלוק"]                 # (a footnote's mark: left out)
+
+
+def test_a_reader_that_skips_small_marks_does_not_vote_them_out():
+    slots = [{"a": ("(שם)", None), "b": ("(שם)", None), "skips": ("", None)}] * 20
+    slots += [{"a": ("דבר", None), "b": ("דבר", None), "skips": ("דבר", None)}] * 200
+    model = V.learn_engines(slots, ["(שם)"] * 20 + ["דבר"] * 200)
+    pv = V.vote_learned({"a": ("(שם)", None), "b": ("", None), "skips": ("", None)}, model)
+    without = {k: {**m, "marks": [0, 0]} for k, m in model.items()}
+    pw = V.vote_learned({"a": ("(שם)", None), "b": ("", None), "skips": ("", None)}, without)
+    assert pv[V.key("(שם)")][0] > pw[V.key("(שם)")][0]
+    both = V.vote_learned({"a": ("(שם)", None), "b": ("(שם)", None), "skips": ("", None)}, model)
+    assert both[V.key("(שם)")][0] > 0.95

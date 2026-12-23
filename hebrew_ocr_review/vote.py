@@ -437,6 +437,14 @@ def bin_for(c, d) -> str:
     return conf_bin(c) if c is not None else "none" + ("" if d is None else conf_bin(d))
 
 
+_MARK = re.compile(r"[(\[][א-ת]{1,3}[)\]]|[א-ת]{1,3}[)\]]|[(\[][א-ת]{1,3}")
+
+
+def small_mark(t: str) -> bool:
+    """A note letter or a short reference in brackets: (שם), [ד], כד)."""
+    return bool(_MARK.fullmatch(t.strip(".,:")))
+
+
 def learn_engines(slots: list, winners: list) -> dict:
     """From the places most sources agree on: for each source, how often it is right at each level of its own
     sureness (its sureness made honest), how often it leaves a word out, and which letter it reads for which
@@ -448,8 +456,11 @@ def learn_engines(slots: list, winners: list) -> dict:
         wk = key(w)
         dd = difficulty(s)
         for src, (t, c) in s.items():
-            m = model.setdefault(src, {"bins": {}, "sub": Counter(), "n": 0, "right": 0, "miss": 0})
+            m = model.setdefault(src, {"bins": {}, "sub": Counter(), "n": 0, "right": 0, "miss": 0, "marks": [0, 0]})
             tk = key(t)
+            if small_mark(w):                         # (a reader taught without the small marks skips them)
+                m["marks"][0] += not tk
+                m["marks"][1] += 1
             ok = tk == wk
             r = m["bins"].setdefault(bin_for(c, dd), [0, 0])
             r[0] += ok
@@ -475,8 +486,9 @@ def honest(m: dict, c, d=None) -> float:
     return (m["right"] + 1) / (m["n"] + 2)
 
 
-def p_read(m: dict, t: str, k: str, c, d=None) -> float:
-    """The chance this source reads ``t`` where the page has ``k``."""
+def p_read(m: dict, t: str, k: str, c, d=None, mark: bool = False) -> float:
+    """The chance this source reads ``t`` where the page has ``k`` (``mark``: k is a small mark in brackets, which
+    some readers leave out much oftener than words)."""
     acc = min(0.995, max(0.3, honest(m, c, d)))
     tk, kk = key(t), key(k)
     if tk == kk:
@@ -484,6 +496,9 @@ def p_read(m: dict, t: str, k: str, c, d=None) -> float:
     err = 1 - acc
     nerr = max(1, m["n"] - m["right"])
     if not tk:
+        skipped, marks = m.get("marks", (0, 0))
+        if mark and marks >= 5:
+            return max(0.005, min(0.95, (skipped + 0.5) / (marks + 1)))
         return err * (m["miss"] + 0.5) / (nerr + 1)
     if kk and len(tk) == len(kk):
         d = [y + x for x, y in zip(tk, kk) if x != y]
@@ -507,11 +522,12 @@ def vote_learned(s: dict, model: dict, temper: float = 0.5) -> dict:
     dd = difficulty(s)
     for k in forms:
         v = 0.0
+        mark = bool(k) and any(small_mark(f) for f in forms[k])
         for src, (t, c) in s.items():
             m = model.get(src)
             if m is None:
                 continue
-            v += math.log(max(p_read(m, t, k, c, dd), 1e-12))
+            v += math.log(max(p_read(m, t, k, c, dd, mark), 1e-12))
         ll[k] = temper * v
     mx = max(ll.values())
     z = sum(math.exp(v - mx) for v in ll.values())
