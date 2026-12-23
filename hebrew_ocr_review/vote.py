@@ -346,6 +346,45 @@ def learn_lookalikes(slots: list, winners: list, least: int = 8) -> set:
     return {p for p, n in c.items() if n >= least and len(p) == 2}
 
 
+# letters that look alike in a worn Rashi-script or square print, whatever this book's readers disagreed about: where
+# every reader makes the same mistake (מתשבו, יסזור, ואונם) nothing is learned from their disagreements
+LOOK_ALIKE = {frozenset(p) for p in ("חת", "סם", "חס", "הת", "הח", "דר", "בכ", "נג", "זו", "עט", "טמ", "פס", "צנ", "ךד")}
+PROPOSE_RATIO = 50.0      # (0: nothing is proposed)
+PROPOSE_LEAST = 200
+PROPOSE_CHANCE = 0.03
+CUT_ENDS = "נמצפכ"
+
+
+def propose(form: str, words: "WordList", pairs: set, most: int = 3) -> list:
+    """Real words one look-alike letter away from ``form``, far commoner in the library than it is (the readers agreed
+    on "מתשבו": "מחשבו"); and, for a word ending in a letter that never ends one (שאינ), the word with its lost last
+    letter.  The punctuation stays.  Abbreviations, numbers and marks are left alone."""
+    if not PROPOSE_RATIO or words is None or re.search(r"['\"׳״()\[\]]", form or ""):
+        return []
+    k = key(form)
+    if len(k) < 3 or k not in form:
+        return []
+    have = words.counts.get(k, 0)
+    least = max(PROPOSE_LEAST, PROPOSE_RATIO * have)
+    swap: dict = {}
+    for p in pairs:
+        if len(p) == 2 and p != frozenset("וי"):
+            a, b = p
+            swap.setdefault(a, set()).add(b)
+            swap.setdefault(b, set()).add(a)
+    found = {}
+    for i, ch in enumerate(k):
+        for o in swap.get(ch, ()):
+            x = k[:i] + o + k[i + 1:]
+            if words.counts.get(x, 0) >= least:
+                found[x] = words.counts[x]
+    if k[-1] in CUT_ENDS:
+        for o in "אבגדהוזחטיךלםןסעףץקרשת":
+            if words.counts.get(k + o, 0) >= least:
+                found[k + o] = words.counts[k + o]
+    return [form.replace(k, x, 1) for x, _ in sorted(found.items(), key=lambda t: -t[1])[:most]]
+
+
 def is_lookalike(a: str, b: str, pairs: set) -> bool:
     d = one_letter_pairs(a, b)
     return bool(d) and all(p in pairs for p in d)
@@ -394,13 +433,19 @@ def vote_probs(s: dict, weights: dict, temper: float = 0.5) -> dict:
     return {k: (math.exp(temper * (v - m)) / z, forms[k].most_common(1)[0][0]) for k, v in score.items()}
 
 
+# (how much the sentence counts: between look-alike letters, at any other place, for a reading one reader alone saw;
+#  and how much of the vote is left between look-alike letters - chosen on lines whose right text is known)
+SENTENCE_LOOK, SENTENCE, SENTENCE_ALONE, VOTE_LOOK, REAL_WORD = 1.0, 0.6, 0.5, 0.3, 0.7
+KIN = 0.4            # a second reader of the same kind counts as this much of a reader
+
+
 def combine(pv: dict, ctx: dict | None, words: WordList | None, lookalike: bool, support: dict | None = None) -> dict:
     """The final chance of each reading: the vote, times how well it fits its sentence (``ctx``: {key: score}, the
     language model's, capped at 6 below the best), times a little for a real word (found in the library).  When the
     readings differ only in look-alike letters the sentence counts more (the picture cannot tell them apart); a
     reading only one source saw counts it half (a language model likes a short or common word too well: one engine's
     cut-off "י" for "יתעפשו" must not win by it).  ``support``: {key: how many sources read it}."""
-    alpha = 1.0 if lookalike else 0.6
+    alpha = SENTENCE_LOOK if lookalike else SENTENCE
     out = {}
     cm = 0.0
     if ctx:
@@ -411,14 +456,14 @@ def combine(pv: dict, ctx: dict | None, words: WordList | None, lookalike: bool,
     for k, (p, _) in pv.items():
         # between look-alike readings the readers often share one fault (in a small square print most of them
         # may read ר for ד): their vote is flattened, the sentence decides
-        lp = (0.3 if lookalike and ctx is not None else 1.0) * math.log(max(p, 1e-9))
+        lp = (VOTE_LOOK if lookalike and ctx is not None else 1.0) * math.log(max(p, 1e-9))
         if ctx is not None:
             d = ctx.get(k, cm) - cm                  # (above or below the readings' average fit)
             if d > 0 and support is not None and support.get(k, 0) < 2:
-                d *= 0.5
+                d *= SENTENCE_ALONE
             lp += alpha * d
         if words is not None and k and words.real(k):
-            lp += 0.7
+            lp += REAL_WORD
         out[k] = lp
     m = max(out.values())
     z = sum(math.exp(v - m) for v in out.values())
@@ -540,7 +585,7 @@ def vote_learned(s: dict, model: dict, temper: float = 0.5) -> dict:
     dd = difficulty(s)
     # (readers of one kind - "kraken" and "kraken:<model>" - make the same mistakes: two of them count as 1.4)
     kin = Counter(src.split(":")[0] for src in s)
-    part = {src: (1 + 0.4 * (kin[src.split(":")[0]] - 1)) / kin[src.split(":")[0]] for src in s} \
+    part = {src: (1 + KIN * (kin[src.split(":")[0]] - 1)) / kin[src.split(":")[0]] for src in s} \
         if any(src.startswith("kraken") or " kraken" in src for src in s) else {}
     for k in forms:
         v = 0.0

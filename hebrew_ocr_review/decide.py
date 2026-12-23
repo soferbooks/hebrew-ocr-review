@@ -187,6 +187,88 @@ def note_order(words_out, log=print) -> int:
     return n
 
 
+# ---- numbers in brackets that count up through the book: (מט) (נ) (גא) (נב) - the third is נא
+
+NUMBER_ORDER = 1
+_VALUE = dict(zip("אבגדהוזחטיכלמנסעפצקרשת", [*range(1, 10), *range(10, 100, 10), *range(100, 500, 100)]))
+_MIXED = {}
+for _p in ("נג", "סם", "סט", "טם", "כב", "דר", "הח", "חת", "זו", "עט", "פכ", "ינ", "לצ"):
+    for _a, _b in (_p, _p[::-1]):
+        _MIXED.setdefault(_a, set()).add(_b)
+_BRACKETED = re.compile(r"^([(\[])([א-ת]{1,3})([)\]])([.:,]?)$")
+
+
+def number(k: str):
+    """The value of a number written in letters as numbers are printed (קכג, טו), or None (גא, שם)."""
+    if k in ("טו", "טז"):
+        return 15 if k == "טו" else 16
+    if k[-2:] in ("טו", "טז") and len(k) == 3 and _VALUE.get(k[0], 0) >= 100:
+        return _VALUE[k[0]] + (15 if k[-1] == "ו" else 16)
+    vs = [_VALUE.get(c) for c in k]
+    if None in vs or k[-2:] in ("יה", "יו"):
+        return None
+    size = [len(str(v)) for v in vs]
+    return sum(vs) if all(a > b for a, b in zip(size, size[1:])) else None
+
+
+def number_order(words_out, log=print, least: int = 8) -> int:
+    """A bracketed number misread in a look-alike letter, where the numbers before and after it count up: put right.
+    The cheapest way to read all the brackets as one count (a letter changed: 1; a number skipped: 0.6 each, three at
+    most; a bracket that is no part of the count: 1; a new count from א: 1.5).  Only where a run of ``least`` holds."""
+    if not NUMBER_ORDER:
+        return 0
+    marks = []
+    for i, r in enumerate(words_out):
+        m = _BRACKETED.match(r.get("word") or "")
+        if m and r.get("how") != "settled by hand":
+            k = m.group(2)
+            c = {number(k): (0.0, k)} if number(k) else {}
+            for j, ch in enumerate(k):
+                for o in _MIXED.get(ch, ()):
+                    x = k[:j] + o + k[j + 1:]
+                    if number(x) and number(x) not in c:
+                        c[number(x)] = (1.0, x)
+            marks.append((i, m, c))
+    best = {0: (0.0, None)}                       # {the last number counted: (cost, the way here)}
+    for n, (_, _, c) in enumerate(marks):
+        new = {v: (cost + 1.0, way) for v, (cost, way) in best.items()}
+        low = min(cost for cost, _ in best.values())
+        low_way = next(way for cost, way in best.values() if cost == low)
+        for v, (price, k) in c.items():
+            ways = [(best[v - s][0] + 0.6 * (s - 1), best[v - s][1]) for s in (1, 2, 3, 4) if v - s in best and v > s]
+            ways.append((low + (1.5 if v == 1 else 2.5), low_way))
+            cost, way = min(ways, key=lambda t: t[0])
+            if v not in new or cost + price < new[v][0]:
+                new[v] = (cost + price, (n, v, k, way))
+        low = min(cost for cost, _ in new.values())
+        best = {v: x for v, x in new.items() if x[0] <= low + 6}
+    chain, way = [], min(best.values(), key=lambda t: t[0])[1]
+    while way:
+        chain.append(way[:3])
+        way = way[3]
+    chain.reverse()
+    done, a = 0, 0
+    while a < len(chain):                          # (each run of the count by itself)
+        b = a
+        while b + 1 < len(chain) and 0 < chain[b + 1][1] - chain[b][1] <= 4:
+            b += 1
+        if b - a + 1 >= least and sum(marks[n][2][v][0] == 0 for n, v, _ in chain[a:b + 1]) >= 0.6 * (b - a + 1):
+            for x in range(a, b + 1):
+                n, v, k = chain[x]
+                i, m, _ = marks[n]
+                beside = (x > a and chain[x - 1][1] == v - 1) + (x < b and chain[x + 1][1] == v + 1)
+                if k != m.group(2) and beside:
+                    r = words_out[i]
+                    r["options"] = {f"{m[1]}{k}{m[3]}": 0.9, r["word"]: 0.1}
+                    r.update(word=f"{m[1]}{k}{m[3]}{m[4]}", conf=0.95 if beside == 2 else 0.8, doubt=beside < 2,
+                             how="settled by the order of the numbers" if beside == 2 else "in doubt")
+                    done += 1
+        a = b + 1
+    if done:
+        log(f"  numbers in brackets put right by the numbers around them: {done}")
+    return done
+
+
 # ---- the library's phrases
 
 NOT_WORDS = re.compile(r"[^א-ת\s]+")

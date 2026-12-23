@@ -60,3 +60,22 @@ def test_fixes_are_counted_by_reader(tmp_path):
     model = {"other kraken": {"n": 10, "right": 9, "sub": Counter()}}
     D.add_fixes(model, t)
     assert model["other kraken"]["n"] == 13 and model["other kraken"]["sub"]["הח"] == 3
+
+
+def _numbers(marks):
+    return [{"word": f"({m})", "how": "sure by the readers", "conf": 0.9, "options": {}} for m in marks]
+
+
+def test_a_number_misread_is_put_right_by_the_numbers_around_it():
+    from hebrew_ocr_review import decide as D
+    w = _numbers(["מה", "מו", "מז", "מח", "מט", "נ", "גא", "נב", "נג", "נד"])
+    assert D.number_order(w, log=lambda *_: None) == 1
+    assert w[6]["word"] == "(נא)" and w[6]["how"] == "settled by the order of the numbers"
+
+
+def test_brackets_that_do_not_count_up_are_left_alone():
+    from hebrew_ocr_review import decide as D
+    marks = ["שם", "ג", "קכ", "ה", "שם", "יב", "גא", "ד", "צ", "ב"]
+    w = _numbers(marks)
+    assert D.number_order(w, log=lambda *_: None) == 0
+    assert [x["word"] for x in w] == [f"({m})" for m in marks]

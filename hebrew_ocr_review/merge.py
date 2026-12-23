@@ -366,6 +366,12 @@ def printing_against(slot, best, word, looks, alone=False):
     return False
 
 
+PROPOSED_TAKE = 0             # (1: a proposed word may be put in; 0: the place is only asked about - measured, it is safer)
+PROPOSED_SURE = 0.97         # (a proposed word no reader saw is taken without a doubt only this sure)
+PROPOSED_FLAG = 0.8          # (and is asked about from here)
+SENTENCE_ALONE_SURE = 0.9    # (how sure the sentence must be of a word one reader alone saw)
+
+
 def agreed(s: dict, pv: dict, sure: float) -> bool:
     """Sure without asking the sentence: the weighed vote this sure and three in four of the sources read that word
     (a learned vote alone is too sure where the readers share a fault)."""
@@ -1090,12 +1096,26 @@ def run(pr, pages, log=print):
         pvs.append(pv)
     if ref_at:
         log(f"  the reference text changed the vote's first choice at {ref_changed} words")
+    # a word hardly ever found, a look-alike letter away from a common one: the common one is a choice too, and the
+    # sentence decides (V.propose)
+    proposed = {}
+    for k, pv in enumerate(pvs):
+        if not pv or words is None:
+            continue
+        for kk in sorted(pv, key=lambda x: -pv[x][0])[:2]:
+            for f in V.propose(pv[kk][1], words, looks | V.LOOK_ALIKE):
+                if V.key(f) not in pv:
+                    proposed.setdefault(k, {})[V.key(f)] = f
+        if k in proposed:
+            pvs[k] = {**pv, **{kk: (V.PROPOSE_CHANCE, f) for kk, f in list(proposed[k].items())[:3]}}
+    if proposed:
+        log(f"  common words offered beside a word hardly ever found: {len(proposed)} places")
     first = [pv[max(pv, key=lambda k: pv[k][0])][1] if pv else "" for pv in pvs]
     asks = []
     for k, pv in enumerate(pvs):
-        if not pv or agreed(slots[k], pv, SURE):
+        if not pv or (agreed(slots[k], pv, SURE) and k not in proposed):
             continue
-        cands = [f for kk, (p, f) in sorted(pv.items(), key=lambda x: -x[1][0])[:4] if p >= 0.02 and f]
+        cands = [f for kk, (p, f) in sorted(pv.items(), key=lambda x: -x[1][0])[:5 if k in proposed else 4] if p >= 0.02 and f]
         if not cands or all(len(V.key(f)) <= 1 for f in cands):
             continue
         asks.append({"id": str(k), "left": [w for w in first[max(0, k - 30):k] if w][-30:],
@@ -1107,7 +1127,17 @@ def run(pr, pages, log=print):
             continue
         c = ctx.get(str(k))
         cand_keys = sorted(pv, key=lambda x: -pv[x][0])
-        look = len(cand_keys) >= 2 and V.is_lookalike(pv[cand_keys[0]][1], pv[cand_keys[1]][1], looks)
+        prop = proposed.get(k, {})
+        hint = {}                               # (the chance of the proposed words, for the question alone)
+        if prop and not PROPOSED_TAKE:
+            full, seen = pv, Counter(V.key(t) for t, _ in slots[k].values())
+            pv = {kk: x for kk, x in full.items() if kk not in prop}
+            if c is not None:
+                probs = V.combine(full, {V.key(f): v for f, v in c.items()}, words, True, seen)
+                hint = {kk: probs[kk] for kk in prop if kk in probs}
+                c = None if agreed(slots[k], pv, SURE) else {f: v for f, v in c.items() if V.key(f) not in prop} or None
+            cand_keys, forms, prop = sorted(pv, key=lambda x: -pv[x][0]), prop, {}
+        look = bool(prop) or len(cand_keys) >= 2 and V.is_lookalike(pv[cand_keys[0]][1], pv[cand_keys[1]][1], looks)
         if c is None:
             probs = {kk: p for kk, (p, _) in pv.items()}
             if max(probs.values()) < SURE:
@@ -1142,10 +1172,18 @@ def run(pr, pages, log=print):
         if not doubt and not girsa:
             doubt = printing_against(slots[k], best, w, looks, alone="no picture" in kinds[k] or "not read in" in kinds[k]) or \
                 (kinds[k].startswith("only in") and len(V.key(w)) <= 2)
-        if doubt and sum(V.key(t) == best for t, _ in slots[k].values()) < 2:
+        if best in prop:
+            doubt = probs[best] < PROPOSED_SURE
+        elif prop and max(probs.get(x, 0.0) for x in prop) >= PROPOSED_FLAG:
+            doubt = True
+        if hint and max(hint.values()) >= PROPOSED_FLAG:
+            doubt = True
+            probs = {**probs, **hint}
+            pv = {**pv, **{kk: (V.PROPOSE_CHANCE, forms[kk]) for kk in hint}}
+        if doubt and best not in prop and sum(V.key(t) == best for t, _ in slots[k].values()) < 2:
             # (with only three or four readers, two of them often of one kind, the sentence's sure choice stays, in
             #  doubt still: "תולה" that one reader saw, against "חולה")
-            sure_sentence = c is not None and len(slots[k]) <= 4 and probs[best] >= 0.9 and best and \
+            sure_sentence = c is not None and len(slots[k]) <= 4 and probs[best] >= SENTENCE_ALONE_SURE and best and \
                 abs(len(best) - len(cand_keys[0])) <= 1
             if not (V.whole_mark(w) and not cand_keys[0]) and not sure_sentence:
                 w = pv[cand_keys[0]][1]         # still unsure, and only one reader saw the best guess
@@ -1202,6 +1240,7 @@ def run(pr, pages, log=print):
     if got:
         HOW["in doubt"] -= got
         HOW["settled by the order of the note letters"] = got
+    D.number_order(words_out, log)
     got = D.phrase_check(pr, words_out, log)
     if got:
         HOW["in doubt"] -= got

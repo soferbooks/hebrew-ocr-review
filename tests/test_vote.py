@@ -257,3 +257,12 @@ def test_three_readers_learn_who_is_reliable():
     bad = [{"a": ("אבג", None), "b": ("אבג", None), "c": ("אבד", None)}] * 60
     w, winners = V.source_weights(good + bad)
     assert w["a"] > w["c"] and winners.count("אבג") == 100
+
+
+def test_a_common_word_is_proposed_for_a_look_alike_non_word_only():
+    from types import SimpleNamespace
+    from hebrew_ocr_review import vote as V
+    words = SimpleNamespace(counts={"מחשבו": 900, "חולה": 5000, "תולה": 4000})
+    assert V.propose("מתשבו,", words, V.LOOK_ALIKE) == ["מחשבו,"]
+    assert V.propose("תולה", words, V.LOOK_ALIKE) == []          # both are real words: nothing is proposed
+    assert V.propose('מתשב"ו', words, V.LOOK_ALIKE) == []        # an abbreviation is left alone
