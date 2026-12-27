@@ -37,6 +37,7 @@ from . import notes as N
 from . import decide as D
 from . import vote as V
 from . import patterns as P
+from . import page_marks as PM
 from .ocr import readings
 
 FINALS = str.maketrans("ךםןףץ", "כמנפצ")
@@ -1249,6 +1250,10 @@ def run(pr, pages, log=print):
         HOW["in doubt"] -= got
         HOW["settled by the order of the note letters"] = got
     D.number_order(words_out, log)
+    if PM.counts_by_page(words_out):              # (note letters that start again from א on every page)
+        PM.settle(words_out, log)
+        PM.opening_words(words_out, log)
+        HOW = Counter(r["how"] for r in words_out)
     got = D.phrase_check(pr, words_out, log)
     if got:
         HOW["in doubt"] -= got

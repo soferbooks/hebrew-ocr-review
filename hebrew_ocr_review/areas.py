@@ -10,7 +10,7 @@ Modes (the printing's "areas" in the project file):
            texts printed on such pages ("known_texts": a folder of .txt files; "main_text": a .txt whose word pairs
            are left aside, e.g. the text all of them quote).  Pieces that are the text are gathered into columns.
   file     the areas come from a file made by another program ("file": {page id: [{"box": [l, t, r, b], "note": ..., "poly": ...}]},
-           in pixels of the page pictures, in reading order; a region may also have "poly": [[x, y], ...], a traced shape
+           in pixels of the page pictures, in reading order; a region may also have "row": true (it is one printed row, read as it stands) and "poly": [[x, y], ...], a traced shape
            inside its box: only what is inside the shape is read): for a layout this program does not find by itself.
            With "columns": false they are used as they are (not cut into columns or joined), and so are the user's own
                     boxes on those pages: in the order given, with no overlap settled (the file gives them clean).
@@ -439,6 +439,8 @@ def shape(r, note=None):
     poly = r.get("poly")
     if poly and len(poly) >= 3:
         out["poly"] = [[round(x), round(y)] for x, y in poly]
+    if r.get("row"):                       # (one printed row, as its maker measured it: never cut into lines again)
+        out["row"] = True
     return out
 
 

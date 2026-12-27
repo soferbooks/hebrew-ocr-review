@@ -201,7 +201,8 @@ def page_sig(png):
 def region_key(r):
     poly = r.get("poly")
     return json.dumps({"box": [round(v) for v in r["box"]],
-                       "poly": [[round(x), round(y)] for x, y in poly] if poly and len(poly) >= 3 else None})
+                       "poly": [[round(x), round(y)] for x, y in poly] if poly and len(poly) >= 3 else None,
+                       **({"row": True} if r.get("row") else {})})
 
 
 def fit_region(gray, ink, box, pool, covered):
@@ -342,7 +343,11 @@ def make_lines(pr, regions, pages, stats=None):
         for ri, r in enumerate(regs):
             if got[ri] is not None:
                 continue
-            if json.loads(keys[ri])["poly"]:                # a traced shape: its lines afresh (same pictures: no OCR)
+            if r.get("row"):                                # one row, as measured: a line as it stands
+                a, b, c, e = [int(round(v)) for v in r["box"]]
+                a, b, c, e = max(0, a), max(0, b), min(gray.shape[1], c), min(gray.shape[0], e)
+                got[ri] = [[[a, b, c, e], False, False, None, "new"]] if c > a and e > b else []
+            elif json.loads(keys[ri])["poly"]:              # a traced shape: its lines afresh (same pictures: no OCR)
                 got[ri] = [[[a, b, c, e], big, cut, None, "new"]
                            for a, b, c, e, big, cut in segment(whiten_outside(gray, r), r["box"])]
             else:
@@ -366,13 +371,17 @@ def make_lines(pr, regions, pages, stats=None):
                     Image.fromarray(crop).save(f)
                 lines.append({"id": lid, "page": pid, "printing": p["printing"], "region": ri, "line": k,
                               "box": [a, b, c, e], "big": bool(big), "cut": bool(cut), "png": f, "pic": pic,
-                              **({"shaped": True} if shaped else {})})
+                              **({"shaped": True} if shaped or r.get("row") else {}), **({"row": True} if r.get("row") else {})})
         # (an old line kept, cut at the new edge or made wider is not dropped)
         inpool = {id(l) for l in pool}
         left = [l for l in olds if l["region"] not in claimed and (l.get("shaped") or id(l) in inpool)]
         st["dropped"] += sum(not l["big"] for l in old_by_page.get(pid, [])) - sum(not l["big"] for l in olds) + \
             sum(not l["big"] for l in left)
-    lines = mend_lines(pr, lines, pages, st, regions)
+    rows = [l for l in lines if l.get("row")]
+    lines = mend_lines(pr, [l for l in lines if not l.get("row")], pages, st, regions)
+    if rows:                                                # (rows measured by their maker: nothing in them to mend)
+        at = {p["id"]: i for i, p in enumerate(pages)}
+        lines = sorted(lines + rows, key=lambda l: (at[l["page"]], l["region"]))
     json.dump(lines, open(lf, "w", encoding="utf8"), ensure_ascii=False)
     json.dump(new_state, open(sf, "w", encoding="utf8"))
     return lines
