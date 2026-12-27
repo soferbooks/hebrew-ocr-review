@@ -3,6 +3,7 @@
 1. The library's phrases: a reading the library prints beside the neighbouring words, where no other reading ever is.
 2. Note letters run in order ([ק] then [ר]): the letter before and after on the page settles one.
 3. Learned fixes: what people corrected, per reader, added to what the vote learned about each reader.
+4. The only real word among the readings; one letter read as two (plain_words, one_letter_as_two).
 The choices offered for a word in doubt also mix the readings piece by piece (ר and [ד] also give [ר] and ד)."""
 from __future__ import annotations
 
@@ -366,6 +367,98 @@ def phrase_check(pr, words_out, log=print) -> int:
         form = next(f for f in r["options"] if V.key(f) == win)
         _settle(r, form, "settled by the library's phrase")
         n += 1
+    return n
+
+
+# ---- a plain word against non-words, and two look-alike letters where the print has one
+
+RASHI = re.compile('^[ובכלמשדפ]{0,2}רש"י$')
+ALEF_BET = "אבגדהוזחטיכלמנסעפצקרשתךםןףץ"
+LETTERS_EDGE = re.compile(r"^[^א-ת]+|[^א-ת]+$")
+
+
+def one_off(a: str, b: str) -> bool:
+    """One letter changed, or one letter more or less."""
+    if a == b:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    s, l = sorted((a, b), key=len)
+    return len(l) - len(s) == 1 and any(l[:i] + l[i + 1:] == s for i in range(len(l)))
+
+
+def both_letters(w: str, others) -> bool:
+    """The word has, side by side, two different letters of which the other readings have one each (רש"י read as
+    דרש"י beside דש"י): one printed letter taken as two."""
+    k, o = V.key(w), {V.key(x) for x in others}
+    return any(k[i] != k[i + 1] and k[:i] + k[i + 1:] in o and k[:i + 1] + k[i + 2:] in o for i in range(len(k) - 1))
+
+
+def _near(k: str) -> set:
+    """Every string one letter changed or one letter less."""
+    return {k[:i] + c + k[i + 1:] for i in range(len(k)) for c in ALEF_BET} | {k[:i] + k[i + 1:] for i in range(len(k))}
+
+
+def plain_words(words_out, words, log=print, least: int = 50) -> int:
+    """A word in doubt settled without a person: the vote's own choice is a word the library has ``least`` times or
+    more, each of the other readings, one letter off, is never found in it, and no other word one letter from those
+    is even a third as common (measured on known texts: 18 of 19 right; without the last two conditions only 6 of 10,
+    the true word often being one no reader has).  Or one reading is Rashi's name (with or without a prefix) and the
+    others are one letter off."""
+    if words is None:
+        return 0
+    seen = Counter()
+    for w, c in words.counts.items():
+        seen[V.key(w)] += c
+    n = 0
+    for r in words_out:
+        if not r.get("doubt") or "" in (r.get("options") or {}):
+            continue
+        opts = r.get("options") or {}
+        said = list(opts) + [v[0] for v in (r.get("readings") or {}).values() if v and v[0]]
+        forms = {}
+        for f in sorted(dict.fromkeys(f for f in said if V.key(f)), key=lambda f: -opts.get(f, 0)):
+            forms.setdefault(V.key(f), f)
+        if len(forms) < 2:
+            continue
+        name = [k for k, f in forms.items() if RASHI.match(LETTERS_EDGE.sub("", f))]
+        if len(name) > 1:                      # (with a prefix or without: a person's to say)
+            continue
+        win = name[0] if name else None
+        if win is None:
+            win = max(forms, key=lambda k: seen[k])
+            if len(win) < 3 or seen[win] < least or any(seen[k] for k in forms if k != win) \
+                    or V.key(r.get("vote_choice") or "") != win \
+                    or any(seen[x] * 3 >= seen[win] for k in forms if k != win for x in _near(k) if x not in forms) \
+                    or any(seen[x] >= seen[win] * 100 for x in _near(win)):       # (חלכה, itself a misread הלכה)
+                continue
+        if all(one_off(win, k) for k in forms if k != win):
+            _settle(r, forms[win], "settled as the only real word")
+            n += 1
+    if n:
+        log(f"  settled as the only real word among the readings: {n} words")
+    return n
+
+
+def one_letter_as_two(words_out, log=print) -> int:
+    """In a word still in doubt, a choice with both of two letters the others have one each of goes last (one made
+    only by mixing the readings goes out).  The word printed meanwhile stays the vote's: measured, it is the better."""
+    n = 0
+    for r in words_out:
+        opts = r.get("options") or {}
+        if not r.get("doubt") or len(opts) < 3:
+            continue
+        read = {V.key(v[0]) for v in (r.get("readings") or {}).values() if v and v[0]}
+        bad = [f for f in opts if f != r["word"] and both_letters(f, [x for x in opts if x])]
+        if not bad or len(bad) == len([f for f in opts if f]):
+            continue
+        keep = {f: p for f, p in opts.items() if f not in bad}
+        low = min(keep.values())
+        keep.update({f: round(min(opts[f], low * 0.9), 3) for f in bad if V.key(f) in read})
+        r["options"] = keep
+        n += 1
+    if n:
+        log(f"  one letter read as two: put last among the choices of {n} words")
     return n
 
 

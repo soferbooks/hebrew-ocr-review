@@ -79,3 +79,38 @@ def test_brackets_that_do_not_count_up_are_left_alone():
     w = _numbers(marks)
     assert D.number_order(w, log=lambda *_: None) == 0
     assert [x["word"] for x in w] == [f"({m})" for m in marks]
+
+
+# ---- the only real word; one letter read as two
+
+def _doubt(word, readings, vote=None, options=None):
+    return {"word": word, "doubt": True, "how": "in doubt", "conf": 0.5, "vote_choice": vote or word,
+            "readings": {str(i): [t, 0.5, 0.5] for i, t in enumerate(readings)},
+            "options": options or {t: 0.4 for t in dict.fromkeys(readings)}}
+
+
+def test_only_real_word_is_settled():
+    lib = D.V.WordList({"נמחק": 900, "חלכה": 60, "הלכה": 90000})
+    a = _doubt("נמחק", ["נמחק", "גמחק"])
+    b = _doubt("גמחק", ["נמחק", "גמחק"])                # (the vote chose the other: a person looks)
+    c = _doubt("חלכה", ["חלכה", "חלכח"])                # (a far commoner word stands as near)
+    c2 = _doubt("חלכה", ["חלכה", "הלכח"])
+    assert D.plain_words([a, b, c, c2], lib, lambda *x: None) == 1
+    assert not a["doubt"] and a["word"] == "נמחק" and b["doubt"] and c["doubt"] and c2["doubt"]
+
+
+def test_rashis_name():
+    lib = D.V.WordList({"דשי": 80, "רשי": 9000})
+    a = _doubt('דש"י', ['דש"י', 'ורש"י'], options={'דש"י': 0.5, 'רש"י': 0.4})
+    b = _doubt('דש"י', ['דש"י', 'רש"י.'])
+    assert D.plain_words([b], lib, lambda *x: None) == 1 and b["word"] == 'רש"י.'
+    D.plain_words([a], lib, lambda *x: None)
+    assert a["doubt"]                                   # (two forms of the name: which one is a person's to say)
+
+
+def test_one_letter_as_two():
+    r = _doubt("דבר", ["דבר", "רבר"], options={"דבר": 0.5, "רבר": 0.4, "דרבר": 0.45})
+    assert D.one_letter_as_two([r], lambda *x: None) == 1 and list(r["options"]) == ["דבר", "רבר"]
+    r = _doubt("דבר", ["דבר", "רבר", "דרבר"], options={"דבר": 0.5, "דרבר": 0.45, "רבר": 0.3})
+    D.one_letter_as_two([r], lambda *x: None)
+    assert list(r["options"]) == ["דבר", "רבר", "דרבר"] and r["options"]["דרבר"] < 0.3

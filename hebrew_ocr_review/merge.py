@@ -1244,7 +1244,12 @@ def run(pr, pages, log=print):
         if got:
             HOW["in doubt"] -= got
             HOW[P.HOW] += got
+    got = D.plain_words(words_out, words, log)
+    if got:
+        HOW["in doubt"] -= got
+        HOW["settled as the only real word"] = got
     log(f"  choices with a mix of the readings: {sum(D.mixed_choices(r) for r in words_out)} words")
+    D.one_letter_as_two(words_out, log)
     got = D.note_order(words_out, log)
     if got:
         HOW["in doubt"] -= got
