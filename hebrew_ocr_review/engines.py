@@ -91,13 +91,22 @@ def main():
                     ws.append((cur, min(cc)))
             wres.append(ws)
     elif eng == 'paddle':
+        import gc
+
         import cv2
         from paddleocr_hebrew import HebrewOCR
         o = HebrewOCR.line(cfg['model'])
         res = []
         for k in range(0, len(todo), 64):
             crops = [cv2.cvtColor(cv2.imread(p, 0), cv2.COLOR_GRAY2BGR) for _, p in todo[k:k + 64]]
-            res += o.rec.rec_crops(crops, mode='cascade')
+            try:
+                res += o.rec.rec_crops(crops, mode='cascade')
+            except Exception:                       # (out of memory: the reader begun afresh, a few lines at a time)
+                o = None
+                gc.collect()
+                o = HebrewOCR.line(cfg['model'])
+                for j in range(0, len(crops), 4):
+                    res += o.rec.rec_crops(crops[j:j + 4], mode='cascade')
     else:
         raise SystemExit('unknown engine ' + eng)
     for (i, _), t in zip(todo, res):
