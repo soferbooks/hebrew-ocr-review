@@ -25,6 +25,20 @@ import sys
 READS = {'tess': 1, 'kraken': 1, 'paddle': 1}
 
 
+def batches(sizes, most=64, room=20000):
+    """Lines in order, cut into runs of up to ``most``: fewer together the longer they are (a reader's memory grows with
+    the square of a line's length for its height: a line across the whole page takes that of ten in a column)."""
+    out, now, longest = [], [], 0
+    for k, (w, h) in enumerate(sizes):
+        n = max(longest, w / max(1, h))
+        if now and (len(now) >= most or (len(now) + 1) * n * n > room):
+            out.append(now)
+            now, n = [], w / max(1, h)
+        now.append(k)
+        longest = n
+    return out + [now] if now else out
+
+
 def main():
     eng, lst, out, cfg = sys.argv[1], sys.argv[2], sys.argv[3], json.loads(sys.argv[4])
     items = json.load(open(lst, encoding='utf8'))
@@ -95,18 +109,20 @@ def main():
 
         import cv2
         from paddleocr_hebrew import HebrewOCR
-        o = HebrewOCR.line(cfg['model'])
-        res = []
-        for k in range(0, len(todo), 64):
-            crops = [cv2.cvtColor(cv2.imread(p, 0), cv2.COLOR_GRAY2BGR) for _, p in todo[k:k + 64]]
+        o, res = HebrewOCR.line(cfg['model']), []
+        for part in batches([Image.open(p).size for _, p in todo]):
+            crops = [cv2.cvtColor(cv2.imread(todo[k][1], 0), cv2.COLOR_GRAY2BGR) for k in part]
             try:
-                res += o.rec.rec_crops(crops, mode='cascade')
-            except Exception:                       # (out of memory: the reader begun afresh, a few lines at a time)
+                got = o.rec.rec_crops(crops, mode='cascade')
+            except Exception:                       # (out of memory: begun afresh below, when the failure is let go of)
+                got = None
+            if got is None:
                 o = None
                 gc.collect()
-                o = HebrewOCR.line(cfg['model'])
-                for j in range(0, len(crops), 4):
-                    res += o.rec.rec_crops(crops[j:j + 4], mode='cascade')
+                o, got = HebrewOCR.line(cfg['model']), []
+                for c in crops:
+                    got += o.rec.rec_crops([c], mode='cascade')
+            res += got
     else:
         raise SystemExit('unknown engine ' + eng)
     for (i, _), t in zip(todo, res):
