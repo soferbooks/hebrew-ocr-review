@@ -241,3 +241,17 @@ def test_only_passages_keeps_words_and_boxes_of_the_passages(tmp_path):
     assert [it["k"] for it in got["items"]] == [4] and got["items"][0]["n"] == 1
     assert got["pages"][0]["regions"] == [{"box": [10, 20, 30, 40]}] and got["pages"][0]["edited"] is False
     assert got["pages"][1]["regions"] == [{"box": [1, 1, 2, 2]}]
+
+
+def test_public_scans_folder(monkeypatch):
+    """Only the way to a declared folder of public scans is passed over; a private name under it, a sister folder and
+    a way back out of it are still refused."""
+    from hebrew_ocr_review import settings
+    from hebrew_ocr_review import volunteer as V
+    monkeypatch.setattr(settings, "read", lambda: {"private_names": ["secretlib"], "public_scans": ["D:/SecretLib/public"]})
+    pr = lambda f: {"printings": [{"key": "a", "public_domain": True, "pdf": f}]}
+    assert V.allowed_printings(pr("D:\\SecretLib\\public\\x\\x.pdf")) == {"a": "a"}
+    for bad in ("D:/SecretLib/public2/x.pdf", "D:/SecretLib/x.pdf", "D:/SecretLib/public/secretlib/x.pdf",
+                "D:/SecretLib/public/../modern/x.pdf"):
+        with pytest.raises(V.VolunteerError):
+            V.allowed_printings(pr(bad))

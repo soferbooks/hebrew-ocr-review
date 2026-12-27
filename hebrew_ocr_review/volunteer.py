@@ -48,6 +48,12 @@ def private_names():
     return [str(n).lower() for n in names]
 
 
+def public_scans():
+    """Folders of this computer that hold only public scans ("public_scans" in its settings): the way to such a folder may
+    have a private name in it (the user's own folder); what is under it is still looked at."""
+    return [str(d).lower().replace("\\", "/").rstrip("/") + "/" for d in _settings.read().get("public_scans") or []]
+
+
 def _load(f):
     with open(f, encoding="utf8") as fh:
         return json.load(fh)
@@ -81,6 +87,8 @@ def allowed_printings(pr):
             continue
         for path in _paths_of(p):
             low = path.lower().replace("\\", "/")
+            if "/../" not in low:
+                low = next((low[len(d):] for d in public_scans() if low.startswith(d)), low)
             if any(w in low for w in private_names()):
                 raise VolunteerError(f"printing {p['key']!r} comes from a forbidden place ({path}); its pictures "
                                      "are shown in the package: set show_pictures to false")
