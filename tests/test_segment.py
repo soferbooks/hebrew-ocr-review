@@ -131,3 +131,28 @@ def test_two_rows_alone_on_their_page_are_cut_by_the_books_usual_line(tmp_path):
     pages = [{"id": "P", "png": str(tmp_path / "P.png")}] + [{"id": f"Q{i}", "png": str(tmp_path / "Q.png")} for i in range(120)]
     out = ocr.mend_lines(pr, book + [both], pages, {})
     assert sum(l["page"] == "P" for l in out) == 2 and len(out) == 122
+
+
+def test_a_low_row_touching_a_tall_one_is_kept():
+    """Where many rows touch in twos, the pair's height is no line's height: the lower row of a pair is a line too."""
+    import numpy as np
+    from hebrew_ocr_review import ocr
+    g = np.full((1100, 900), 255, np.uint8)
+
+    def row(y, h):
+        for x in range(40, 860, 30):
+            g[y:y + h, x:x + 18] = 0
+    y, rows = 30, []
+    for k in range(5):
+        row(y, 56)                                # a row standing free
+        rows.append(y + 28)
+        y += 75
+        if k < 4:                                 # a pair: a tall letter of the lower row reaches into the upper one
+            row(y, 56)
+            row(y + 62, 36)
+            g[y + 50:y + 70, 100:118] = 0
+            rows += [y + 28, y + 80]
+            y += 62 + 36 + 19
+    got = ocr.segment(g, [0, 0, 900, 1100])
+    for t in rows:
+        assert any(b <= t <= e for _, b, _, e, *_ in got), t

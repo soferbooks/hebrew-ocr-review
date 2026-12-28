@@ -150,7 +150,9 @@ def segment(gray, box, med_hint=None):
     runs = split
     out = []
     for b, e, cut in runs:
-        if e - b < 0.45 * hm or e - b < 0.3 * med:     # (a printed rule, a speck: no line of letters)
+        # (a printed rule, a speck: no line of letters.  Where many rows touch, hm is the height of two or three rows
+        # together: measured by it alone, a row standing free was thrown away)
+        if e - b < 0.45 * min(hm, 1.3 * med) or e - b < 0.3 * med:
             continue
         cols = np.where(ink[b:e].sum(0) > 0)[0]
         if len(cols) == 0:
