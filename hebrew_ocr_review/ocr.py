@@ -433,6 +433,13 @@ def mend_lines(pr, lines, pages, st=None, regions=None):
     by = defaultdict(list)
     for l in lines:
         by[l["page"]].append(l)
+    # (the usual line of the whole printing: on a page of a line or two - a margin with one short gloss - the page's own
+    # lines cannot say that a line is too tall, and two rows read as one lost most of their words)
+    book = defaultdict(list)
+    for l in lines:
+        if not l["big"]:
+            book[l.get("printing")].append(l["box"][3] - l["box"][1])
+    usual = {k: float(np.median(v)) for k, v in book.items() if len(v) >= 100}
     out, n = [], 0
     for pid, ls in by.items():
         plain = [l for l in ls if not l["big"]]
@@ -440,6 +447,8 @@ def mend_lines(pr, lines, pages, st=None, regions=None):
             out += ls
             continue
         med = float(np.median([l["box"][3] - l["box"][1] for l in plain]))
+        if len(plain) <= 3:
+            med = min(med, usual.get(ls[0].get("printing"), med))
         gray = None
 
         def picture():

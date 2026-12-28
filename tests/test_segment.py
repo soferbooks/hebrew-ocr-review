@@ -112,3 +112,22 @@ def test_mend_lines_reads_a_tall_line_and_cuts_a_heading_from_the_line_under_it(
     assert any(248 <= y <= 258 for y in read)                     # the line under the heading: read
     assert any(195 <= y <= 212 for y in read)                     # the heading: read too
     assert not any(l["big"] for l in out)
+
+
+def test_two_rows_alone_on_their_page_are_cut_by_the_books_usual_line(tmp_path):
+    """A margin with one short gloss: its two rows, taken as one line, are cut, though the page has no other line."""
+    g = page(lines=2, pitch=50, width=400, reach=0.0)
+    from PIL import Image
+    Image.fromarray(g).save(tmp_path / "P.png")
+    (tmp_path / "work").mkdir()
+
+    class pr:
+        work = str(tmp_path / "work")
+    one = page(lines=1, pitch=50, width=400, reach=0.0)
+    Image.fromarray(one).save(tmp_path / "Q.png")
+    line = {"printing": "v", "region": 0, "line": 0, "big": False, "cut": False, "png": "", "pic": ""}
+    book = [{**line, "id": f"Q{i}", "page": f"Q{i}", "box": [10, 26, 390, 60]} for i in range(120)]
+    both = {**line, "id": "P0", "page": "P", "box": [10, 26, 390, 110]}
+    pages = [{"id": "P", "png": str(tmp_path / "P.png")}] + [{"id": f"Q{i}", "png": str(tmp_path / "Q.png")} for i in range(120)]
+    out = ocr.mend_lines(pr, book + [both], pages, {})
+    assert sum(l["page"] == "P" for l in out) == 2 and len(out) == 122
