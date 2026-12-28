@@ -99,13 +99,68 @@ def engine_words(rd, eng, lid):
 GLUED = re.compile(r"^([\[(]?[א-ת]{1,3}['\"׳]?[)(\]]|[\[(][א-ת'\"׳]{2,12}[)\]])([א-ת]{2,}[א-ת'\"׳.:,]*)$")
 
 
+# (a note's end and the next one's start, printed or read with no space: 'כצ"ל:(ו)בא"ד', '(ג)ד"ה')
+AFTER_STOP = re.compile(r"^(.*[א-ת].*?:)(.*[א-ת].*)$")
+MARK_FIRST = re.compile(r"^([(\[][א-ת]{1,2}[()\[\]])([א-ת]['\"׳״].*)$")
+
+
 def unglue(ws):
     """A verse's or page's number and its bracket read joined to the next word ("יח)וקץ", the reader missed the space
-    after the bracket): two words, as the other readers have them.  [(token, extra)] -> the same."""
+    after the bracket): two words, as the other readers have them; the same after a colon in the middle of a word, and
+    between a note's letter in brackets and a word with a mark in it.  [(token, extra)] -> the same."""
     out = []
-    for t, x in ws:
-        m = GLUED.match(t or "")
+    todo = [(t, x) for t, x in reversed(ws)]
+    while todo:
+        t, x = todo.pop()
+        m = AFTER_STOP.match(t or "")
+        if m:
+            todo += [(m.group(2), x), (m.group(1), x)]
+            continue
+        m = GLUED.match(t or "") or MARK_FIRST.match(t or "")
         out += [(m.group(1), x), (m.group(2), x)] if m else [(t, x)]
+    return out
+
+
+def cut_alike(ews, words=None):
+    """The readers of one line cut its words alike: where one reads two or three words ("אמרו הוא") and another the same
+    letters as one ("אמרוהוא", printed close together), the one is cut the same way - or else the vote sets one of the
+    two words against the other's both, and the second word is lost.  Only where as many readers have it cut as have it
+    in one, or every piece is a word and the whole is not (one poor reader that cuts a word in two does not cut it for
+    all).  ews: [[(token, extra)]] of the readers -> the same."""
+    ks = [[V.key(t) for t, _ in e] for e in ews]
+    cuts: dict = {}
+    for r, k in enumerate(ks):
+        for i in range(len(k)):
+            for n in (2, 3):
+                ps = tuple(k[i:i + n])
+                if len(ps) == n and all(len(p) > 1 for p in ps):          # (a letter alone is a stray, not a word)
+                    cuts.setdefault("".join(ps), {}).setdefault(ps, set()).add(r)
+    out = []
+    for r, e in enumerate(ews):
+        new = []
+        for (t, x), k in zip(e, ks[r]):
+            got = {ps: who - {r} for ps, who in cuts.get(k, {}).items() if who - {r}} if len(k) >= 4 else {}
+            if got:
+                ps = max(got, key=lambda p: (len(got[p]), -len(p)))
+                one = sum(k in o for o in ks)
+                real = words is not None and not words.real(k) and all(words.real(p) for p in ps)
+                if len(got[ps]) >= one or real:
+                    at, pieces = 0, []                     # (cut by the letters; marks stay with the letter before them)
+                    for p in ps[:-1]:
+                        n, j = 0, at
+                        while j < len(t) and n < len(p):
+                            n += bool(V.key(t[j]))
+                            j += 1
+                        while j < len(t) and not V.key(t[j]) and t[j] not in "([":
+                            j += 1
+                        pieces.append(t[at:j])
+                        at = j
+                    pieces.append(t[at:])
+                    if tuple(V.key(p) for p in pieces) == ps:
+                        new += [(p, x) for p in pieces]
+                        continue
+            new.append((t, x))
+        out.append(new)
     return out
 
 
@@ -179,7 +234,7 @@ def printing_lines(pr, p, lines, regions, auto, pages, layers, words):
             for l in sorted(byreg[(pid, ri)], key=lambda l: l["box"][1]):
                 if l["id"] in skip:
                     continue
-                ew = {e: engine_words(rd, e, l["id"]) for e in rd}
+                ew = dict(zip(rd, cut_alike([engine_words(rd, e, l["id"]) for e in rd], words)))
                 lw = pr.get("line_vote_weights") or {}
                 vote = V.rover([[t for t, _ in ew[e]] for e in rd], words, weights=[float(lw.get(e, 1.0)) for e in rd] if lw else None)
                 if is_running_head(vote, heads):

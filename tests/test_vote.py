@@ -284,3 +284,21 @@ def test_catchwords_are_found_by_their_place():
     assert merge.catchwords(text + [row(3, 150, 260)], page) == {"l3"}
     assert merge.catchwords(text + [row(3, 900, 1100)], page) == set()        # the end of a paragraph
     assert merge.catchwords(text + [row(3, 500, 700)], page) == set()         # a line in the middle
+
+
+def test_words_printed_close_together_are_cut_alike():
+    """Notes printed with no space between them, and two words one reader joins: none of the words is lost in the vote
+    (SYNTHETIC TEST FIXTURE - not a real text)."""
+    from hebrew_ocr_review import merge as M
+    was, V.KEEP_MARKS = V.KEEP_MARKS, True
+    try:
+        def vote(*lines, words=None):
+            ews = [M.unglue([(t, None) for t in V.tokens(x)]) for x in lines]
+            return V.rover([[t for t, _ in e] for e in M.cut_alike(ews, words)], words)
+        assert vote('כצ"ל:(ו)בא"ד', 'כצ"ל:(ו)בא"ד', 'כצ"ל: ו בא"ד', '()בא"ד', 'כצ"ל )ו(בא"ד')[-1] == 'בא"ד'
+        assert vote('כצ"ל:(ו)בא"ד', 'כצ"ל:(ו)בא"ד', 'כצ"ל: ו בא"ד', '()בא"ד', 'כצ"ל )ו(בא"ד')[0].startswith('כצ"ל')
+        assert vote("אמר שמעון סבר", "אמרשמעון סבר", "אמר שמעון סבר") == ["אמר", "שמעון", "סבר"]
+        assert vote("גדולה מאד", "גדולה מאד", "גדו לה מאד") == ["גדולה", "מאד"]        # one poor reader cuts nobody's word
+        assert vote('(ג)ד"ה לא', '(ג)ד"ה לא', 'ד"ה לא') == ["(ג)", 'ד"ה', "לא"]
+    finally:
+        V.KEEP_MARKS = was
