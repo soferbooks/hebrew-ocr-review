@@ -162,7 +162,10 @@ def rover(readings: list[list[str]], words: WordList | None = None, bonus: float
             t, c = ins[s].most_common(1)[0]
             # (a small mark in brackets that one reader alone saw stays: others skip them; the word vote doubts it)
             alone = next((insf[s][x] for x in ins[s] if len(x) == 1 and whole_mark(insf[s][x][0])), None)
-            if c > n / 2:
+            # (most of them saw something here, each a little otherwise ("deleted", "deletod"): the word is there, and the
+            # word vote decides what it is; only words as many as most of these readings have)
+            some = sum(v for x, v in ins[s].items() if any(len(w) > 1 for w in x)) > n / 2 and any(len(w) > 1 for w in t)
+            if c > n / 2 or some:
                 out.extend(insf[s][t])
             elif alone:
                 out.extend(alone)

@@ -266,3 +266,11 @@ def test_a_common_word_is_proposed_for_a_look_alike_non_word_only():
     assert V.propose("מתשבו,", words, V.LOOK_ALIKE) == ["מחשבו,"]
     assert V.propose("תולה", words, V.LOOK_ALIKE) == []          # both are real words: nothing is proposed
     assert V.propose('מתשב"ו', words, V.LOOK_ALIKE) == []        # an abbreviation is left alone
+
+
+def test_rover_keeps_a_word_most_readers_saw_each_otherwise():
+    reads = [["אמר", "דהו"], ["אמר", "נמחק", "דהו"], ["אמר", "נמחת", "דהו"]]
+    assert V.rover(reads)[1] in ("נמחק", "נמחת") and len(V.rover(reads)) == 3
+    # one poor reader of four, that ran two words together, does not vote out what two good ones read
+    four = [["את", "דהו"], ["את", "חבירו", "דהו"], ["את", "חבירו", "דהו"], ["אתדהו"]]
+    assert "חבירו" in V.rover(four, weights=[1, 1, 1, .2])
