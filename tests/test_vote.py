@@ -274,3 +274,13 @@ def test_rover_keeps_a_word_most_readers_saw_each_otherwise():
     # one poor reader of four, that ran two words together, does not vote out what two good ones read
     four = [["את", "דהו"], ["את", "חבירו", "דהו"], ["את", "חבירו", "דהו"], ["אתדהו"]]
     assert "חבירו" in V.rover(four, weights=[1, 1, 1, .2])
+
+
+def test_catchwords_are_found_by_their_place():
+    from hebrew_ocr_review import merge
+    row = lambda i, x0, x1: {"id": f"l{i}", "page": "p", "region": 0, "box": [x0, 100 + i * 50, x1, 140 + i * 50]}
+    page = {"p": {"regions": [{"box": [100, 100, 1100, 400]}]}}
+    text = [row(0, 100, 1100), row(1, 100, 1100), row(2, 100, 1100)]
+    assert merge.catchwords(text + [row(3, 150, 260)], page) == {"l3"}
+    assert merge.catchwords(text + [row(3, 900, 1100)], page) == set()        # the end of a paragraph
+    assert merge.catchwords(text + [row(3, 500, 700)], page) == set()         # a line in the middle

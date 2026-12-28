@@ -127,7 +127,7 @@ def running_heads(pr):
     """The commentary's heading words ("תוספותשאנץ": "heading" in any printing's "layout_rules"), letters only."""
     out = set()
     for p in [pr] + list(pr["printings"]):
-        for h in ((p.get("layout_rules") or {}).get("heading") or []):
+        for h in list((p.get("layout_rules") or {}).get("heading") or []) + list(p.get("running_heads") or []):
             h = re.sub(r"[^א-ת]", "", h)
             if len(h) >= 4:
                 out.add(h)
@@ -144,6 +144,23 @@ def is_running_head(vote, heads):
     return any(difflib.SequenceMatcher(None, s, h).ratio() >= 0.8 for h in heads)
 
 
+def catchwords(lines, regions):
+    """The ids of the catchwords: the word at the foot of a page, alone at the left end under the text, that is the next
+    page's first word.  By its place only (it may be misread): the page's lowest line, short, ending before the middle of
+    the text above it; a line of the text starts at the right, and a title stands in the middle.  A printing's
+    "catchwords": true turns this on."""
+    by, out = defaultdict(list), set()
+    for l in lines:
+        by[l["page"]].append(l)
+    for pg, ls in by.items():
+        low = max(ls, key=lambda l: l["box"][1])
+        box = regions[pg]["regions"][low["region"]]["box"]
+        x0, _, x1, _ = low["box"]
+        if len(ls) >= 3 and x1 < box[0] + 0.5 * (box[2] - box[0]) and x1 - x0 < 0.4 * (box[2] - box[0]):
+            out.add(low["id"])
+    return out
+
+
 def printing_lines(pr, p, lines, regions, auto, pages, layers, words):
     """A printing's lines in reading order, each with its vote and every source aligned to it:
     [{**line, 'vote': [words], 'src': {source: [(token, (conf, box)) per vote word]}}]."""
@@ -154,11 +171,14 @@ def printing_lines(pr, p, lines, regions, auto, pages, layers, words):
             byreg[(l["page"], l["region"])].append(l)
     out = []
     heads = running_heads(pr)
+    skip = catchwords([l for ls in byreg.values() for l in ls], regions) if p.get("catchwords") else set()
     for pg in (g for g in pages if g["printing"] == p["key"]):
         pid = pg["id"]
         regs = regions[pid]["regions"]
         for ri in region_order(regs, auto.get(pid, [])):
             for l in sorted(byreg[(pid, ri)], key=lambda l: l["box"][1]):
+                if l["id"] in skip:
+                    continue
                 ew = {e: engine_words(rd, e, l["id"]) for e in rd}
                 lw = pr.get("line_vote_weights") or {}
                 vote = V.rover([[t for t, _ in ew[e]] for e in rd], words, weights=[float(lw.get(e, 1.0)) for e in rd] if lw else None)
