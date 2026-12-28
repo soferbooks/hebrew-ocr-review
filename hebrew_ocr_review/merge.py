@@ -1283,6 +1283,12 @@ def run(pr, pages, log=print):
     if got:
         HOW["in doubt"] -= got
         HOW["settled by the library's phrase"] = got
+    if pr.get("settle_when_agree"):
+        got = D.readers_agree(words_out, pr["settle_when_agree"],
+                              [e for e, x in (pr.get("line_vote_weights") or {}).items() if x < 0.5], log)
+        if got:
+            HOW["in doubt"] -= got
+            HOW["settled: the good readers agree"] = got
     settled = apply_settled(pr, words_out, log)
     if settled:
         HOW["settled by hand"] = settled

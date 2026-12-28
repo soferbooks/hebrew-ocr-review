@@ -113,6 +113,9 @@ on a review page that also works offline and on a phone.
 - **The library's phrases** (`"phrase_library": [folders of Sefaria-export texts]`): a reading found five times or more
   beside its neighbours, where no other reading is ever found, is taken.
 - **Note letters run in order**: a doubtful bracketed letter is the one after the note letter before it.
+- **The good readers agree** (`"settle_when_agree": ["tess:X", "kraken", "kraken:own"]`, three or more readers known to
+  read this print well): a doubt that is only a poorer reader against all of them is settled; so is one where all but one
+  of them and another printing agree. Check a sample by eye before you turn it on for a print.
 - **Learned fixes** (`"fix_table": "learned_fixes.json"`): what people corrected, per reader, counted into what the vote
   knows of each reader. Make the table: `python -m hebrew_ocr_review.decide <answers folder> <out.json> <project.json> ...`
 

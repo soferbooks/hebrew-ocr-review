@@ -529,3 +529,31 @@ if __name__ == "__main__":
                         "letter read).", "readers": table}, open(sys.argv[2], "w", encoding="utf8"),
               ensure_ascii=False, indent=1)
     print({k: (v["right"], v["n"]) for k, v in table.items()})
+
+
+# ---------------------------------------------------------------- the print's good readers all say the same
+def readers_agree(words_out, readers, weak=(), log=print) -> int:
+    """A word in doubt settled without a person ("settle_when_agree": the readers known to read this print well): all
+    of them read the letters chosen on one printing, or all but one of them and a reader of another printing too
+    (``weak``: readers that do not count there).  On a print where one reader is poor, most doubts were only that
+    reader against the others (measured by eye on the small Rashi letters of an old Shas: 110 of 110 right, where
+    two readers alone were right 5 times in 6)."""
+    n = 0
+    for r in words_out:
+        k = V.key(r.get("word") or "")
+        if not r.get("doubt") or not k:
+            continue
+        said = {}
+        for name, v in (r.get("readings") or {}).items():
+            printing, _, reader = name.partition(" ")
+            said.setdefault(printing, {})[reader] = V.key(v[0] or "") if v else ""
+        for printing, got in said.items():
+            same = sum(got.get(e) == k for e in readers)
+            other = any(x == k for q, g in said.items() if q != printing for e, x in g.items() if e not in weak)
+            if len(readers) >= 3 and (same == len(readers) or (same == len(readers) - 1 and other)):
+                _settle(r, r["word"], "settled: the good readers agree")
+                n += 1
+                break
+    if n:
+        log(f"  settled where the print's good readers agree: {n} words")
+    return n

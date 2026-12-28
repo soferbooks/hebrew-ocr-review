@@ -114,3 +114,14 @@ def test_one_letter_as_two():
     r = _doubt("דבר", ["דבר", "רבר", "דרבר"], options={"דבר": 0.5, "דרבר": 0.45, "רבר": 0.3})
     D.one_letter_as_two([r], lambda *x: None)
     assert list(r["options"]) == ["דבר", "רבר", "דרבר"] and r["options"]["דרבר"] < 0.3
+
+
+def test_the_good_readers_agree_against_a_poor_one():
+    good = ["tess:a", "kraken", "kraken:own"]
+    r = word("אמר", {"אמר": 0.5, "כנס": 0.5}, readings={"v tess:a": ["אמר", 1], "v kraken": ["אמר", 1],
+                                                       "v kraken:own": ["אמר", 1], "v paddle": ["כנס", 1]})
+    two = word("אמר", {"אמר": 0.5}, readings={"v tess:a": ["אמר", 1], "v kraken": ["אמר", 1], "v kraken:own": ["אמד", 1],
+                                              "w paddle": ["אמר", 1]})
+    print_too = {**two, "readings": {**two["readings"], "w kraken": ["אמר", 1]}}
+    assert D.readers_agree([r, two, print_too], good, ["paddle"], log=lambda *_: None) == 2
+    assert (r["doubt"], two["doubt"], print_too["doubt"]) == (False, True, False)
