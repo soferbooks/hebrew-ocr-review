@@ -97,6 +97,8 @@ def main():
             wres = [ws for part in ex.map(go, [todo[k:k + each] for k in range(0, len(todo), each)]) for ws in part]
         res = [' '.join(w[0] for w in ws) for ws in wres]
     elif eng.split(':')[0] == 'kraken':
+        import gc
+
         import torch
         from kraken.tasks import RecognitionTaskModel
         from kraken.configs import RecognitionInferenceConfig
@@ -104,15 +106,34 @@ def main():
         torch.set_num_threads(6)
         model = RecognitionTaskModel.load_model(cfg['model'])
         gpu = torch.cuda.is_available()
-        cfg = model.resolve_config(RecognitionInferenceConfig(bidi_reordering='R', num_line_workers=0,
-                                                              accelerator='gpu' if gpu else 'auto',
-                                                              device=1 if gpu else 'auto'))
+        setup = lambda gpu: model.resolve_config(RecognitionInferenceConfig(   # noqa: E731
+            bidi_reordering='R', num_line_workers=0, accelerator='gpu' if gpu else 'auto', device=1 if gpu else 'auto'))
+        weights, cfg = cfg['model'], setup(gpu)
+
+        def read(im, seg):
+            """One line; when the graphics card is full its memory is emptied and the line read again, then on the
+            processor: one long line, or another program on the card, must not cost the whole reading."""
+            nonlocal model
+            for again in range(3 if gpu else 1):
+                try:
+                    if again < 2:
+                        return list(model.predict(im=im, segmentation=seg, config=cfg))
+                    slow = RecognitionTaskModel.load_model(weights)
+                    return list(slow.predict(im=im, segmentation=seg, config=slow.resolve_config(
+                        RecognitionInferenceConfig(bidi_reordering='R', num_line_workers=0, accelerator='cpu', device=1))))
+                except torch.cuda.OutOfMemoryError:
+                    pass
+                model = None
+                gc.collect()
+                torch.cuda.empty_cache()
+                model = RecognitionTaskModel.load_model(weights)
+            raise RuntimeError('a line could not be read')
         res, wres = [], []
         for i, p in todo:
             im = Image.open(p).convert('RGB')
             seg = Segmentation(type='bbox', text_direction='horizontal-tb', imagename='x', script_detection=False,
                                lines=[BBoxLine(id='l', bbox=(0, 0, im.width, im.height))])
-            recs = list(model.predict(im=im, segmentation=seg, config=cfg))
+            recs = read(im, seg)
             res.append(' '.join(r.prediction for r in recs))
             ws = []
             for r in recs:
