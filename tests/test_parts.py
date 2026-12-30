@@ -95,3 +95,45 @@ def test_order_right_before_left():
 def test_surely_goes_by_the_most_doubtful_block():
     q = [({"k": 900}, 1.), ({"k": 100}, .6), ({"k": 5}, .5)]
     assert abs(parts.surely(q) - .1) < 1e-9
+
+
+def test_a_heading_is_found_again_and_not_on_blank_paper():
+    rng = np.random.default_rng(5)
+    a = np.zeros((300, 400), np.float32)
+    word = np.zeros((16, 70), np.float32)
+    for x in range(0, 70, 10):
+        word[:, x:x + 2] = 1
+        word[int(rng.integers(0, 13)):, x:x + 7] = 1
+        word[int(rng.integers(0, 12)), x:x + 8] = 1
+    a[100:116, 200:270] = word
+    a[104:112, 274:280] = 1                                             # (a speck beside it does no harm)
+    got = parts.search(a, word)
+    assert [(x, y) for x, y, _ in got] == [(200, 100)] and got[0][2] > .9
+    assert parts.search(np.zeros((300, 400), np.float32), word) == []
+
+
+def line(x0, y0, x1, y1, k=20):
+    return {"box": [x0, y0, x1, y1], "k": k}
+
+
+def test_a_heading_and_an_ornament_part_a_block():
+    p = {"lines": [line(0, 0, 200, 20), line(0, 30, 200, 36, 2), line(50, 50, 150, 70), line(0, 80, 200, 100)],
+         "blocks": [[[0, 1], [2, 3]]], "heads": [[4, [52, 51, 148, 69]]]}
+    parts.cut_at_headings(p)
+    assert p["blocks"] == [[[0]], [[1]], [[2, 3]]] and p["lines"][2]["hd"] == 4
+
+
+def test_a_heading_is_the_block_s_right_under_it_only():
+    p = {"lines": [line(0, 30, 200, 50), line(0, 60, 200, 80)], "blocks": [[[0]], [[1]]], "heads": [[1, [50, 0, 150, 20]]]}
+    for l in p["lines"]:
+        l["hd"] = None
+    page = [{"b": 0, "k": 20}, {"b": 1, "k": 20}]
+    parts.give_headings(p, page)
+    assert [b["hd"] for b in page] == [1, None]
+
+
+def test_a_box_never_takes_in_its_neighbour():
+    wide, narrow, other = line(0, 0, 400, 20), line(0, 30, 180, 50), line(220, 30, 400, 50)
+    p = {"lines": [wide, narrow, other], "blocks": [[[0, 1]], [[2]]], "W": 400, "H": 60, "f": 1.}
+    assert parts.boxes_of(p, 0) == [[0, 0, 400, 23], [0, 27, 183, 53]]
+    assert len(parts.boxes_of(p | {"lines": [wide, narrow]} | {"blocks": [[[0, 1]]]}, 0)) == 1

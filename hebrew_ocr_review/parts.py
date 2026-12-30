@@ -3,12 +3,15 @@
 Every page is cut into its blocks (blocks.py).  You click the part on one page of ``work/parts/parts.html`` (or draw
 its box in editor.html); a page you changed is an example.  Every other page's blocks are then compared with the
 examples': letter size and thickness, the rows' distance, the letters' look, the place on the page (left and right
-pages mirror each other), and the little heading over a block, known again by its picture.  What counts for how much was
-learnt from blocks of old Hebrew prints (data/parts.npz: numbers only).  The pages told surest join as examples.
+pages mirror each other).  What counts for how much was learnt from blocks of old Hebrew prints (data/parts.npz: numbers
+only).  The little headings are learnt from the book itself (short lines that come again over a text) and looked for on
+every page by their picture; a block is cut at a heading, one that goes on from the block above keeps its heading, and
+what a heading stood over on the examples is told of its blocks elsewhere.  The pages told surest join as examples.
 
 A page put right by hand is one example more, so: run "areas", look at the pages parts.html puts first (those it is
 least sure of), put them right, save, run "areas" again.
 """
+import hashlib
 import json
 import os
 from collections import Counter, defaultdict
@@ -20,8 +23,8 @@ import numpy as np
 from . import blocks as K
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = 1
-SAME_HEADING = .58
+VERSION = 2
+HEADING = .68                                  # (a heading found again stands at .7 and more, like words under .66)
 LOOK = 24
 UNSURE = .2                                    # (a page's sureness, 0-.5, under which it is to be looked at)
 
@@ -56,33 +59,22 @@ def look(ink):
                                          np.mean(down), np.std(down), *s.reshape(4, 4, 4, 4).mean((1, 3)).ravel()]]
 
 
-def thumb(ink):
-    """A short line's picture, 20 high, as bits: to know a heading again."""
-    r, c = np.where(ink.any(1))[0], np.where(ink.any(0))[0]
-    if len(r) < 6 or len(c) < 12:
-        return None
-    a = ink[r[0]:r[-1] + 1, c[0]:c[-1] + 1]
-    w = int(round(a.shape[1] * 20 / a.shape[0]))
-    if w > 260:
-        return None
-    a = cv2.resize(a * 255, (max(8, w), 20), interpolation=cv2.INTER_AREA)
-    return [int(a.shape[1]), np.packbits(a > 95).tobytes().hex()]
-
-
-def describe(png):
-    """-> {"W", "H", "f": the scale, "lines": [...], "blocks": [[[line numbers of a piece]]]}"""
+def describe(png, ink_file):
+    """Also writes the page's ink, half size, to ink_file (for the headings).
+    -> {"W", "H", "f": the scale, "lines": [...], "blocks": [[[line numbers of a piece]]]}"""
     g = cv2.imdecode(np.fromfile(png, np.uint8), 0)
     f = max(1950 / g.shape[1], 200 / 350) if g.shape[1] > 1950 else 1.
     if f < 1:
         g = cv2.resize(g, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
     r, lines, bl = K.find(g)
+    half = cv2.resize(r.ink * 255, (g.shape[1] // 2, g.shape[0] // 2), interpolation=cv2.INTER_AREA)
+    cv2.imencode(".png", half)[1].tofile(ink_file)
     out = []
     for l in lines:
         x0, y0, x1, y1 = l["box"]
         ink = r.let[y0:y1, x0:x1].copy()
         k = max(int(l["k"]), 1)
-        out.append({"box": l["box"], "h": round(l["h"], 2), "t": round(l["t"], 2), "k": k, "look": look(ink),
-                    "th": thumb(ink) if k <= 30 else None})
+        out.append({"box": l["box"], "h": round(l["h"], 2), "t": round(l["t"], 2), "k": k, "look": look(ink)})
     return {"W": g.shape[1], "H": g.shape[0], "f": f, "lines": out,
             "blocks": [[[int(i) for i in p] for p in b] for b in bl]}
 
@@ -96,7 +88,7 @@ def described(pr, pages, log=print, workers=None):
         st = os.stat(g["png"])
         key = [VERSION, st.st_size, int(st.st_mtime)]
         f = os.path.join(folder, g["id"] + ".json")
-        if os.path.exists(f):
+        if os.path.exists(f) and os.path.exists(f[:-5] + ".png"):
             d = json.load(open(f, encoding="utf8"))
             if d.get("key") == key:
                 out[g["id"]] = d
@@ -111,9 +103,9 @@ def described(pr, pages, log=print, workers=None):
     if len(todo) > 3:
         log(f"  cutting {len(todo)} pages into blocks ...")
         with ProcessPoolExecutor(workers or max(1, min(4, (os.cpu_count() or 2) // 2))) as ex:
-            keep(ex.map(describe, [g["png"] for g, _, _ in todo], chunksize=2))
+            keep(ex.map(describe, [g["png"] for g, _, _ in todo], [f[:-5] + ".png" for _, _, f in todo], chunksize=2))
     else:
-        keep(map(describe, [g["png"] for g, _, _ in todo]))
+        keep(map(describe, [g["png"] for g, _, _ in todo], [f[:-5] + ".png" for _, _, f in todo]))
     return out
 
 
@@ -160,61 +152,244 @@ def gather(ids, desc):
     return out
 
 
-def _pic(t):
-    w, h = t
-    a = np.unpackbits(np.frombuffer(bytes.fromhex(h), np.uint8))[:20 * w].reshape(20, w).astype(np.float32)
-    return cv2.GaussianBlur(a, (0, 0), .7), a
+# ------------------------------------------------------------------ the headings
+def _over(a, b, i):
+    return min(a[i + 2], b[i + 2]) - max(a[i], b[i])
 
 
-def same_word(a, b):
-    """0-1: two pictures of one heading stand near .86, two headings of one width under .46: each third must agree."""
-    a, b = a[0], b[1]
-    w = a.shape[1]
-    if not .9 < w / b.shape[1] < 1.11:
-        return 0.
-    b = cv2.copyMakeBorder(cv2.resize(b, (w, 20)), 2, 2, 4, 4, cv2.BORDER_CONSTANT)
-    b = cv2.GaussianBlur(b, (0, 0), .7)
+def page_ink(f):
+    a = cv2.imdecode(np.fromfile(f, np.uint8), 0).astype(np.float32) / 255
+    return cv2.GaussianBlur(a, (0, 0), .6)
+
+
+def crop(ink, box):
+    """The letters in a line's box, tight."""
+    x0, y0, x1, y1 = [int(v // 2) for v in box]
+    a = ink[y0:y1 + 1, x0:x1 + 1]
+    r, c = np.where((a > .4).sum(1) > 1)[0], np.where((a > .4).sum(0) > 1)[0]
+    return None if len(r) < 7 or len(c) < 20 else a[r[0]:r[-1] + 1, c[0]:c[-1] + 1]
+
+
+def _match(a, t):
+    m = cv2.matchTemplate(a, t, cv2.TM_CCOEFF_NORMED)
+    m[~np.isfinite(m) | (m > 1.001)] = 0                               # (blank paper gives nonsense)
+    return m
+
+
+def like(ink, t, x, y, s=2):
+    """0-1: how like t the ink at x, y is: each third of the word must agree, each may move by s."""
+    h, w = t.shape
     least = 1.
     for i in range(3):
-        s, e = i * w // 3, (i + 1) * w // 3
-        least = min(least, float(cv2.matchTemplate(b[:, s:e + 8], a[:, s:e], cv2.TM_CCOEFF_NORMED).max()))
-        if least < .4:
-            break
+        a, e = i * w // 3, (i + 1) * w // 3
+        q = ink[max(0, y - s):y + h + s, max(0, x + a - s):x + e + s]
+        if q.shape[0] < h or q.shape[1] < e - a:
+            return 0.
+        least = min(least, float(_match(q, t[:, a:e]).max()))
     return least
 
 
+def search(ink, t):
+    """Where a heading's picture stands on a page.  -> [(x, y, how like)]"""
+    h, w = t.shape
+    if ink.shape[0] <= h or ink.shape[1] <= w:
+        return []
+    r = _match(ink, t)
+    full = cv2.boxFilter(ink, -1, (w, h), anchor=(0, 0), normalize=False, borderType=cv2.BORDER_CONSTANT)
+    r[full[:r.shape[0], :r.shape[1]] < .4 * t.sum()] = 0
+    out = []
+    for _ in range(6):
+        _, v, _, (x, y) = cv2.minMaxLoc(r)
+        if v < .55:
+            break
+        q = like(ink, t, x, y)
+        if q >= HEADING:
+            out.append((x, y, round(q, 2)))
+        r[max(0, y - h):y + h, max(0, x - w // 2):x + w // 2] = 0
+    return out
+
+
+def learn_headings(pages, inks):
+    """The book's headings: short lines that begin a block or stand over wider ones and come on three pages or more.
+    -> [[one to three pictures of a heading]]"""
+    found = []
+    for n, p in enumerate(pages):
+        x = np.array([l["box"] for l in p["lines"]], float).reshape(-1, 4)
+        first = {b[0][0] for b in p["blocks"]}
+        for i, l in enumerate(p["lines"]):
+            x0, y0, x1, y1 = l["box"]
+            w, h = x1 - x0, y1 - y0
+            if l["k"] < 5 or not 2.2 < w / h < 13 or h > 110:
+                continue
+            o = np.minimum(x[:, 2], x1) - np.maximum(x[:, 0], x0)
+            under = (x[:, 1] - y1 > -.3 * h) & (x[:, 1] - y1 < 2.7 * h) & (o > .7 * w) & (x[:, 2] - x[:, 0] > 1.1 * w)
+            c = crop(inks[n], l["box"]) if under.any() or i in first else None
+            if c is not None and 9 <= c.shape[0] < 55 and c.shape[1] < 330:
+                found.append((n, c))
+    near = lambda a, b, d: abs(a.shape[1] - b.shape[1]) <= d and abs(a.shape[0] - b.shape[0]) <= d   # noqa: E731
+    kinds = []
+    for n, c in found:
+        best, kind = 0, None
+        for k in kinds:
+            if near(k[0][0], c, 4):
+                q = like(np.pad(c, 5), k[0][0], 5, 5, 3)
+                if q > best:
+                    best, kind = q, k
+        if best >= HEADING:
+            kind[0].append(c)
+            kind[1].add(n)
+        else:
+            kinds.append(([c], {n}))
+    out = []
+    for v, _ in sorted((k for k in kinds if len(k[1]) >= 3), key=lambda k: -len(k[1]))[:60]:
+        v = v[:14]
+        s = [sum(like(np.pad(b, 5), a, 5, 5, 3) for b in v if near(a, b, 4)) for a in v]
+        t = v[int(np.argmax(s))]
+        for k in out:                                                  # (the same heading of another scan)
+            if any(.88 < t.shape[1] / u.shape[1] < 1.14 and max(
+                    [q for *_, q in (search(np.pad(u, 8), t) if t.size <= u.size else search(np.pad(t, 8), u))], default=0) > .76
+                   for u in k):
+                if len(k) < 3:
+                    k.append(t)
+                break
+        else:
+            out.append([t])
+    return out[:30]
+
+
+def _search_page(a):
+    f, kinds = a
+    ink = page_ink(f)
+    hits = [(q, k, [2 * x, 2 * y, 2 * (x + t.shape[1]), 2 * (y + t.shape[0])])
+            for k, ts in enumerate(kinds) for t in ts for x, y, q in search(ink, t)]
+    out = []
+    for q, k, b in sorted(hits, key=lambda h: -h[0]):
+        if not any(_over(b, c, 0) > .3 * (b[2] - b[0]) and _over(b, c, 1) > .3 * (b[3] - b[1]) for _, c in out):
+            out.append((k, b))
+    return out
+
+
+def find_headings(pr, ids, desc, log=print, workers=None):
+    """Gives each page its "heads": [[which heading, box]] (kept in work/parts/headings.json while no page changes)."""
+    folder = os.path.join(pr.work, "parts")
+    f = os.path.join(folder, "headings_" + hashlib.sha1("|".join(ids).encode()).hexdigest()[:10] + ".json")
+    key = [VERSION, [desc[i]["key"] for i in ids]]
+    if os.path.exists(f):
+        d = json.load(open(f, encoding="utf8"))
+        if d["key"] == key:
+            for i in ids:
+                desc[i]["heads"] = d["heads"][i]
+            return
+    log("  learning the book's headings ...")
+    files = [os.path.join(folder, "blocks", i + ".png") for i in ids]
+    some = sorted(set(np.linspace(0, len(ids) - 1, min(len(ids), 80)).astype(int)))      # (enough to learn them from)
+    kinds = learn_headings([desc[ids[n]] for n in some], [page_ink(files[n]) for n in some])
+    if len(ids) > 12 and kinds:
+        with ProcessPoolExecutor(workers or max(1, min(4, (os.cpu_count() or 2) // 2))) as ex:
+            got = list(ex.map(_search_page, [(q, kinds) for q in files], chunksize=2))
+    else:
+        got = [_search_page((q, kinds)) for q in files]
+    for i, h in zip(ids, got):
+        desc[i]["heads"] = [[int(k), [int(v) for v in b]] for k, b in h]
+    json.dump({"key": key, "heads": {i: desc[i]["heads"] for i in ids}}, open(f, "w", encoding="utf8"))
+
+
+def cut_at_headings(p):
+    """A page's blocks parted at each heading and ornament standing in them; each line that is a heading gets "hd"."""
+    ls = p["lines"]
+    for l in ls:
+        b, l["hd"] = l["box"], None
+        for k, h in p["heads"]:
+            if _over(b, h, 1) > .5 * min(b[3] - b[1], h[3] - h[1]) and _over(b, h, 0) > .6 * (h[2] - h[0]) \
+                    and _over(b, h, 0) > .45 * (b[2] - b[0]):
+                l["hd"] = k
+    ornament = lambda l: l["k"] <= 4 and l["box"][2] - l["box"][0] > 4.5 * (l["box"][3] - l["box"][1])   # noqa: E731
+    out = []
+    for block in p["blocks"]:
+        now, last = [], None
+        for piece in block:
+            part = []
+            for i in piece:
+                if last is not None and (ls[i]["hd"] is not None and ls[last]["hd"] is None or ornament(ls[i])
+                                         or ornament(ls[last])):
+                    if part:
+                        now.append(part)
+                    out.append(now)
+                    now, part = [], []
+                part.append(i)
+                last = i
+            if part:
+                now.append(part)
+        if now:
+            out.append(now)
+    p["blocks"] = out
+
+
+def give_headings(p, page):
+    """Each block's heading ("hd"): its own first line, or the one right over it with nothing between; of several, one
+    that stands over this block alone (a page's middle title stands over the columns on both sides)."""
+    ls, cand = p["lines"], []
+    for b in page:
+        own = [i for q in p["blocks"][b["b"]] for i in q]
+        b["hd"] = ls[own[0]]["hd"]
+        if b["hd"] is not None or b["k"] < 5:
+            continue
+        f, mine, c = ls[own[0]]["box"], set(own), []
+        for j, (k, h) in enumerate(p["heads"]):
+            lh, w, gap = h[3] - h[1], h[2] - h[0], f[1] - h[3]
+            if not -.5 * lh <= gap < 3 * lh or _over(f, h, 0) < .35 * w:
+                continue
+            if any(i not in mine and l["k"] > 4 and l["box"][1] >= h[3] - .4 * lh and l["box"][3] <= f[1] + .4 * lh
+                   and _over(l["box"], h, 0) > .3 * w for i, l in enumerate(ls)):
+                continue
+            c.append((j, gap, k, _over(f, h, 0) / w))
+        cand.append((b, c))
+    times = Counter(c[0] for _, cs in cand for c in cs)
+    for b, cs in cand:
+        good = [c for c in cs if c[3] >= .7]
+        good = [c for c in good if times[c[0]] == 1] or (good if len(cs) == 1 else [])
+        if good:
+            b["hd"] = min(good, key=lambda c: c[1])[2]
+
+
+def go_on(p, page):
+    """"ch": a block's own heading, or that of the block above it which it goes on from; "far": how many steps up."""
+    at = {}
+    for b in page:
+        ids = [i for q in p["blocks"][b["b"]] for i in q]
+        x, k = np.array([p["lines"][i]["box"] for i in ids]), np.array([p["lines"][i]["k"] for i in ids])
+        x = x[k >= min(8, k.max())]
+        x = x[np.argsort(x[:, 1])]
+        side = lambda z: (np.percentile(z[:, 0], 20), np.percentile(z[:, 2], 80))   # noqa: E731
+        at[b["b"]] = (x[0, 1], x[:, 3].max(), side(x[:4]), side(x[-4:]), np.median(x[:, 3] - x[:, 1]))
+        b["ch"], b["far"] = b["hd"], 0
+    for b in sorted(page, key=lambda b: at[b["b"]][0]):
+        if b["hd"] is not None or b["s"] is None:
+            continue
+        y, _, f, _, lh = at[b["b"]]
+        c = []
+        for a in page:
+            if a is b or a["s"] is None or a["k"] < 12:
+                continue
+            _, end, _, l, _ = at[a["b"]]
+            o = min(l[1], f[1]) - max(l[0], f[0])
+            u = o / max(l[1] - l[0], f[1] - f[0])
+            if -1.2 * lh < y - end < 3.2 * lh and o > .5 * min(l[1] - l[0], f[1] - f[0]) \
+                    and abs(a["s"][0] - b["s"][0]) < (.22 if u > .8 else .1):
+                c.append((u, a))
+        if c:
+            c.sort(key=lambda q: -q[0])
+            if c[0][0] > .8 or len({a["ch"] for u, a in c if u > .4 * c[0][0]}) == 1:
+                b["ch"], b["far"] = c[0][1]["ch"], c[0][1]["far"] + 1
+
+
 def headings(ids, desc, bl):
-    """Gives each block under a heading that comes on three pages or more the heading's number ("hd")."""
-    seen, by = [], defaultdict(list)
+    by = defaultdict(list)
     for b in bl:
         by[b["page"]].append(b)
     for n, page in by.items():
-        p = desc[ids[n]]
-        short = [(l["box"], l["th"]) for l in p["lines"] if l["th"] and l["k"] >= 5]
-        for b in page:
-            ls = [p["lines"][i] for q in p["blocks"][b["b"]] for i in q]
-            f = ls[0]
-            lh = np.median([l["box"][3] - l["box"][1] for l in ls])
-            x0, x1, y = min(l["box"][0] for l in ls), max(l["box"][2] for l in ls), f["box"][1]
-            c = []
-            if len(ls) > 1 and f["th"] and f["k"] >= 5 and f["box"][2] - f["box"][0] < .9 * (x1 - x0):
-                c.append(f["th"])
-            c += [t for q, t in short if q[3] <= y + .4 * lh and y - q[3] < 2.6 * lh and q[0] >= x0 - lh
-                  and q[2] <= x1 + lh and abs((q[0] + q[2]) / 2 - (x0 + x1) / 2) < .3 * (x1 - x0)]
-            seen += [(b, _pic(t)) for t in c[:3]]
-    kinds = []                                                         # [its pictures, its blocks]
-    for b, a in seen:
-        best, i = max(((max(same_word(a, e) for e in k[0]), i) for i, k in enumerate(kinds)), default=(0, 0))
-        if best >= SAME_HEADING:
-            kinds[i][1].append(b)
-            if len(kinds[i][0]) < 4 and best < .8:
-                kinds[i][0].append(a)
-        else:
-            kinds.append([[a], [b]])
-    kinds = sorted((k for k in kinds if len({b["page"] for b in k[1]}) >= 3), key=lambda k: len(k[1]))
-    for i, k in enumerate(kinds):
-        for b in k[1]:
-            b["hd"] = i
+        give_headings(desc[ids[n]], page)
+        go_on(desc[ids[n]], page)
 
 
 # ------------------------------------------------------------------ which blocks are the part
@@ -250,7 +425,8 @@ class Book:
         self.w = np.array([b["w"] for b in bl])
         self.s = np.array([b["s"] if b["s"] is not None else none for b in bl])
         self.hd = np.array([np.nan if b["hd"] is None else b["hd"] for b in bl])
-        self.chosen = np.zeros(len(bl), bool)
+        self.ch = np.array([-1 if b["ch"] is None else b["ch"] for b in bl])
+        self.far = np.array([b["far"] for b in bl])
 
     def against(self, i):
         v, a = self.v, {k: q[i] for k, q in self.v.items()}
@@ -276,6 +452,24 @@ class Book:
         return np.nan_to_num(x)
 
 
+def by_heading(book, s, on, chosen, shown):
+    """What each heading stood over on the example pages, told of its blocks on the others."""
+    pg, k = book.v["page"], book.v["k"]
+    s = s.copy()
+    for c in set(book.ch[on]) - {-1}:
+        seen = on & (book.ch == c) & (book.far == 0) & (k >= 15)
+        if not seen.any():
+            continue
+        q = (seen & chosen).sum() / seen.sum()
+        w = (.4 if shown == 1 else .8) * (1 if q > .8 or q < .2 else .4)
+        if q <= .5:                                                    # (a heading is ruled out more slowly)
+            w *= min(1, len(set(pg[seen])) / 3)
+        i = ~on & (book.ch == c)
+        w = np.where(book.far[i] > 0, .8 * w, w)
+        s[i] = (1 - w) * s[i] + w * q
+    return s
+
+
 def pick(book, examples, chosen, alike=None, rounds=4):
     """examples: the example pages (numbers); chosen: a flag for each block, true for the part's on those pages.
     -> how sure (0-1) each block is the part"""
@@ -285,13 +479,11 @@ def pick(book, examples, chosen, alike=None, rounds=4):
     on = np.isin(pg, list(examples))
     idx = {p: np.where(pg == p)[0] for p in sorted(set(pg))}
     first = {p: chosen[idx[p]] for p in examples if p in idx}
-    lab, asked, x0 = dict(first), {}, book.alone()
-    of = lambda flag: {book.hd[j] for p, l in first.items() for j, q in zip(idx[p], l)   # noqa: E731
-                       if bool(q) == flag and book.hd[j] == book.hd[j]}
-    good = of(True)
-    bad = of(False) - good
-    sign = np.array([0 if h != h else 1 if h in good else -1 if h in bad else -.5 for h in book.hd])
-    x = np.column_stack([x0] + [sign] * 8)
+    lab, asked = dict(first), {}
+    good = set(book.ch[on & chosen]) - {-1}
+    bad = set(book.ch[on & ~chosen]) - {-1} - good
+    sign = np.array([0 if c == -1 else 1 if c in good else -1 if c in bad else -.5 for c in book.ch])
+    x = np.column_stack([book.alone()] + [sign] * 8)
     s = np.zeros(len(pg))
     for r in range(rounds):
         says, weight = [], []
@@ -308,9 +500,10 @@ def pick(book, examples, chosen, alike=None, rounds=4):
         y = np.concatenate([lab[p] for p in lab])
         if len(lab) >= 3 and 3 <= y.sum() < len(y) - 2:
             w = np.concatenate([np.full(len(idx[p]), 3. if p in first else 1.) for p in lab])
-            t = ExtraTreesClassifier(150, min_samples_leaf=2, class_weight="balanced", random_state=0)
+            t = ExtraTreesClassifier(100, min_samples_leaf=2, class_weight="balanced", random_state=0)
             t.fit(x[i], y, sample_weight=w * np.minimum(np.sqrt(k[i]), 12))
             s = (s + t.predict_proba(x)[:, 1]) / 2
+        s = by_heading(book, s, on, chosen, len(first))
         s[on] = chosen[on]
         if r == rounds - 1:
             break
@@ -322,14 +515,28 @@ def pick(book, examples, chosen, alike=None, rounds=4):
 
 # ------------------------------------------------------------------ from boxes to blocks and back
 def boxes_of(p, block):
-    """A block's boxes in the page picture's own pixels, one for each piece."""
+    """A block's boxes in the page picture's own pixels: a piece is one box, unless that would take in a line of
+    another block (a column that turns narrower round its neighbour): then it is parted there."""
+    mine = {i for q in p["blocks"][block] for i in q}
+    other = np.array([l["box"] for i, l in enumerate(p["lines"]) if i not in mine], float).reshape(-1, 4)
+    cx, cy = (other[:, 0] + other[:, 2]) / 2, (other[:, 1] + other[:, 3]) / 2
+    takes = lambda b: ((cx > b[0]) & (cx < b[2]) & (cy > b[1]) & (cy < b[3])).sum()   # noqa: E731
     out = []
     for q in p["blocks"][block]:
-        b = np.array([p["lines"][i]["box"] for i in q])
-        m = .15 * np.median(b[:, 3] - b[:, 1])
-        out.append([round(v / p["f"]) for v in (max(0, b[:, 0].min() - m), max(0, b[:, 1].min() - m),
-                                                min(p["W"], b[:, 2].max() + m), min(p["H"], b[:, 3].max() + m))])
-    return out
+        now = None
+        for i in q:
+            l = p["lines"][i]["box"]
+            if now is not None:
+                both = [min(now[0], l[0]), min(now[1], l[1]), max(now[2], l[2]), max(now[3], l[3])]
+                if takes(both) <= takes(now) + takes(l):
+                    now = both
+                    continue
+                out.append(now)
+            now = list(l)
+        out.append(now)
+    m = .15 * np.median([p["lines"][i]["box"][3] - p["lines"][i]["box"][1] for i in mine])
+    return [[round(v / p["f"]) for v in (max(0, b[0] - m), max(0, b[1] - m), min(p["W"], b[2] + m), min(p["H"], b[3] + m))]
+            for b in out]
 
 
 def in_boxes(p, block, boxes):
@@ -367,6 +574,9 @@ def find(pr, p, pages, edited, log=print):
     """Areas mode "parts" for one printing.  -> {page id: [region]}"""
     ids = [g["id"] for g in pages]
     desc = described(pr, pages, log)
+    find_headings(pr, ids, desc, log)
+    for i in ids:
+        cut_at_headings(desc[i])
     bl = gather(ids, desc)
     headings(ids, desc, bl)
     ex, chosen = [], np.zeros(len(bl), bool)

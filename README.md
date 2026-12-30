@@ -228,23 +228,25 @@ Show it once, and it finds the same part on the other pages. It needs `pip insta
 2. Open `work/parts/parts.html`. Click the part you want on one page, and save the file into the project's folder.
    (Or draw its box in `editor.html`.)
 3. Run `areas` again. The part is found by its letters, their size, the space between rows, its place on the page and
-   the little heading over it.
+   the little heading over it (the book's headings are learnt from the book, and looked for on every page).
 4. `parts.html` now shows the pages it is least sure of. Put them right, save, and run `areas` again: every page you
    put right teaches it.
 
-How well it does, on 18 volumes of old prints, about 35 pages of each, none of that work used in teaching it (the last row takes in
-a second run that asked for pages in its own order, where three did worse):
+How well it does, on 18 volumes of old prints, about 35 pages of each. What it learnt from other sefarim was learnt
+without the volume tried; its settings were chosen on these same volumes, so a new one may do a little worse. One page
+was shown, and then the pages it asked about were put right:
 
-| Pages | Example pages | The part's letters found | Strange letters taken in |
+| Pages | Pages shown | The part's letters found | Of what it took, strange letters |
 |---|---|---|---|
 | Plain ones, with one to three texts (5 volumes) | 1 | 100% | under 1% |
-| Several commentaries with borders between them (6 volumes) | 1 | 90-99% | 3-20% |
-| The same | 6 | 85-99% | 3-11% |
-| Crowded ones: a Gemara's margins, the Rambam's or the Mishnah's page (7 volumes) | 1 | under two thirds | up to a quarter |
-| The same | 6 | 25-95% | 8-65% |
+| Several commentaries with borders between them (6 volumes) | 1 | 60-100% | 2-25% |
+| The same | 6 | 90-100% | 2-4% |
+| Crowded ones: a Gemara's margins, the Rambam's or the Mishnah's page (7 volumes) | 1 | 15-86%, on average 54% | 8-35% |
+| The same | 6 | 25-93%, on average 70% | 8-36%, on average 20% |
 
-So on crowded pages look at every page. Two texts that run side by side in the same letters are its weak point: they
-can come out as one block, which only drawing the box in `editor.html` parts.
+So on crowded pages look at every page. It does best where the part has a little heading of its own on each page. Weak
+points: two texts side by side in the same letters can come out as one block, which only drawing the box in
+`editor.html` parts; and a volume put together from two different scans wants examples from each.
 
 ## Taught readers, and choosing between them
 
