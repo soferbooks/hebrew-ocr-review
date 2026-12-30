@@ -14,6 +14,8 @@
            project of their own in <folder>/footnotes; their notes into footnotes.json
   notes    mark the notes of the notes file again (text.txt, words.json, notes_found.tsv), without choosing the
            words again (then "review" to show them)
+  readers  <folder of Kraken models> [--lines 40] [--put]: which of your readers suit this print: all read the
+           same few lines and are judged by each other (choose.py); --put adds the best to the project file
 """
 import json
 import os
@@ -27,7 +29,7 @@ from .project import load
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if len(argv) < 2 or argv[0] not in ("run", "areas", "ocr", "text", "review", "apply", "notes", "volunteer", "volunteer-take",
-                                                 "footnotes"):
+                                                 "footnotes", "readers"):
         print(__doc__)
         return 2
     cmd, pr = argv[0], load(argv[1])
@@ -47,6 +49,14 @@ def main(argv=None):
     log = lambda *a: print(*a, flush=True)  # noqa: E731
     if cmd == "apply":
         review.apply(pr, argv[2] if len(argv) > 2 else None, log)
+        return 0
+    if cmd == "readers":
+        if len(argv) < 3 or not os.path.isdir(argv[2]):
+            print(__doc__)
+            return 2
+        from . import choose
+        n = int(argv[argv.index("--lines") + 1]) if "--lines" in argv else 40
+        choose.run(pr, argv[2], n, "--put" in argv, log)
         return 0
     if cmd == "volunteer":
         if len(argv) < 3:

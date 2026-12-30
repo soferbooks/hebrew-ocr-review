@@ -220,6 +220,25 @@ python -m hebrew_ocr_review notes  project.json   # after changing the notes fil
 On a website, the same review page can send its answers to an address instead of downloading them
 (`window.REVIEW_API`).
 
+## Taught readers, and choosing between them
+
+Twelve Kraken readers we taught for old Hebrew printings are on the
+[releases page](https://github.com/soferbooks/hebrew-ocr-review/releases/tag/readers-1), each with what it was taught for:
+worn old prints, the Rashi letters of the Vilna Shas, the smallest notes in its margins, square letters, and single sefarim.
+They need Kraken 7. In a project file a reader is `kraken:<name>`, its file under `engines` / `kraken` / `models`.
+
+To see which of them suit your print, put them in a folder, run `ocr` once, and then
+
+```
+python -m hebrew_ocr_review readers project.json FOLDER          (--put adds the best, three at most, to the project file)
+```
+
+Every reader reads the same 40 lines of your book, and the program puts them in order by how near each is to what the
+readers together make of the lines, and how sure it is. Nobody has to type anything. On lines of 15 books that no reader
+was taught, whose words we knew, the best reader was the first or second it named every time; its first choice had 0.6 wrong
+letters in 100, the truly best reader 0.5, and the model they were all taught from 3.4. It chooses for a whole printing,
+not line by line, and it can only choose among the readers you give it. Without a guess, start with `old-prints`.
+
 ## Licence
 
 GPL-3.0-or-later (`LICENSE`). The engines and models keep their own licences (above).
