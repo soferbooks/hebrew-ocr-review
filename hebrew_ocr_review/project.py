@@ -12,7 +12,8 @@ Each printing:
   areas        how its areas are found: {"mode": "heading", "heading_key": ..., "stop_headings": [...]} (text layer),
                {"mode": "match", "reference": <printing key>, "known_texts": <folder of .txt>, "tsv_model": ...}
                (line pieces that match the reference printing's text), {"mode": "file", "file": ...} (boxes found by another
-               program, in reading order), or {"mode": "manual"} (drawn in the editor)
+               program, in reading order), {"mode": "parts"} (shown by you on one page,
+               found on the others: parts.py), or {"mode": "manual"} (drawn in the editor)
   role         "anchor": its order is the order of the text and the others are placed onto it (exactly one);
                "base": its words are the text, the others correct it (default: the anchor);
                "fill": where the base has nothing, its readings give the words (the anchor fills by default);

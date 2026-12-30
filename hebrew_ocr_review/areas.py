@@ -14,6 +14,8 @@ Modes (the printing's "areas" in the project file):
            inside its box: only what is inside the shape is read): for a layout this program does not find by itself.
            With "columns": false they are used as they are (not cut into columns or joined), and so are the user's own
                     boxes on those pages: in the order given, with no overlap settled (the file gives them clean).
+  parts    you click the part you want on one page (work/parts/parts.html, or draw its box in the editor) and it is
+           found on all the others; every page you put right is one example more (parts.py; needs scikit-learn).
   manual   nothing is found: the areas are drawn in the editor.
 Then the user's own boxes (regions_edited*.json, from the editor or the review page) replace the program's on each
 page they changed; every area is cut into its columns and overlaps are settled (columns.py).
@@ -623,6 +625,9 @@ def run(pr, pages, log=print):
             given = given.get("pages", given)
             auto.update({g["id"]: [shape(r, r.get("note", "from the areas file"))
                                    for r in given.get(g["id"], [])] for g in pgs})
+        elif mode == "parts":
+            from . import parts
+            auto.update(parts.find(pr, p, pgs, edited, log))
         else:
             auto.update({g["id"]: [] for g in pgs})
         if p.get("text_layer") and mode != "heading":

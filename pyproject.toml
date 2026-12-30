@@ -8,7 +8,8 @@ requires-python = ">=3.10"
 dependencies = ["numpy", "pillow", "opencv-python-headless", "pypdfium2", "rapidfuzz"]
 
 [project.optional-dependencies]
-test = ["pytest"]
+parts = ["scikit-learn"]
+test = ["pytest", "scikit-learn"]
 
 [project.scripts]
 hebrew-ocr-review = "hebrew_ocr_review.__main__:main"
@@ -21,4 +22,4 @@ build-backend = "setuptools.build_meta"
 packages = ["hebrew_ocr_review"]
 
 [tool.setuptools.package-data]
-hebrew_ocr_review = ["web/*.html", "data/*.json"]
+hebrew_ocr_review = ["web/*.html", "data/*.json", "data/*.npz"]

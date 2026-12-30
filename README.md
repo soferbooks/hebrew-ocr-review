@@ -158,7 +158,7 @@ Everything about one book is in its project file, not in the code. See `examples
 
 - `printings`: each one has `pdf` + `pages`, or `images` (a folder). Each also has:
   - `engines`
-  - `areas`: `heading`, `match`, `file` or `manual` (`file`: boxes found by a program of your own for a layout this
+  - `areas`: `parts`, `heading`, `match`, `file` or `manual` (`parts`: you show one page, see below; `file`: boxes found by a program of your own for a layout this
     one does not find, in reading order; with `"columns": false` they are used as they are). Optionally
     `"snap_lines": true`: "snap boxes to whole lines". A box drawn a little short is grown at its top and bottom to
     take in whole lines (at most one line up and two down), and its sides move out where they cut the ends of its
@@ -219,6 +219,32 @@ python -m hebrew_ocr_review notes  project.json   # after changing the notes fil
 
 On a website, the same review page can send its answers to an address instead of downloading them
 (`window.REVIEW_API`).
+
+## Finding one part of the page in any book (`"mode": "parts"`)
+
+Show it once, and it finds the same part on the other pages. It needs `pip install -e ".[parts]"`.
+
+1. In the project file write `"areas": {"mode": "parts"}` and run `areas`. Every page is cut into its blocks of text.
+2. Open `work/parts/parts.html`. Click the part you want on one page, and save the file into the project's folder.
+   (Or draw its box in `editor.html`.)
+3. Run `areas` again. The part is found by its letters, their size, the space between rows, its place on the page and
+   the little heading over it.
+4. `parts.html` now shows the pages it is least sure of. Put them right, save, and run `areas` again: every page you
+   put right teaches it.
+
+How well it does, on 18 volumes of old prints, about 35 pages of each, none of that work used in teaching it (the last row takes in
+a second run that asked for pages in its own order, where three did worse):
+
+| Pages | Example pages | The part's letters found | Strange letters taken in |
+|---|---|---|---|
+| Plain ones, with one to three texts (5 volumes) | 1 | 100% | under 1% |
+| Several commentaries with borders between them (6 volumes) | 1 | 90-99% | 3-20% |
+| The same | 6 | 85-99% | 3-11% |
+| Crowded ones: a Gemara's margins, the Rambam's or the Mishnah's page (7 volumes) | 1 | under two thirds | up to a quarter |
+| The same | 6 | 25-95% | 8-65% |
+
+So on crowded pages look at every page. Two texts that run side by side in the same letters are its weak point: they
+can come out as one block, which only drawing the box in `editor.html` parts.
 
 ## Taught readers, and choosing between them
 

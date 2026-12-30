@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Which part?</title>
+<style>
+body{font:16px system-ui,sans-serif;margin:0;background:#f4f2ec;color:#222}header{position:sticky;top:0;background:#fff;border-bottom:1px solid #ccc;padding:10px 16px;z-index:2;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+header p{margin:0;flex:1 1 300px}button{font:inherit;padding:8px 16px;border:1px solid #22577a;background:#22577a;color:#fff;border-radius:6px;cursor:pointer}button.plain{background:#fff;color:#22577a}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:18px;padding:16px}figure{margin:0;background:#fff;padding:8px;border-radius:6px;border:2px solid transparent}figure.changed{border-color:#2a7d4f}
+figcaption{display:flex;justify-content:space-between;gap:8px;align-items:center;padding-bottom:6px;font-size:14px}.pic{position:relative}img{width:100%;display:block}svg{position:absolute;inset:0;width:100%;height:100%}
+g{cursor:pointer}g rect{fill:#22577a;fill-opacity:.04;stroke:#22577a;stroke-opacity:.45;stroke-width:3}g:hover rect,g:focus rect{fill-opacity:.2}g:focus{outline:none}g[aria-pressed=true] rect{fill:#2a7d4f;fill-opacity:.35;stroke:#2a7d4f;stroke-opacity:1}
+</style>
+<header><p id="say"></p><button id="save" disabled>Save</button></header><main id="m"></main>
+<script>
+const D=/*DATA*/null, N="http://www.w3.org/2000/svg", M=document.getElementById("m"), S=document.getElementById("save"), T=document.getElementById("say");
+T.textContent=D.found?"Green is what was found. These are the pages it is least sure of. Click a block to add it or take it out, or press “This page is right”. Then save, and run “areas” again.":"Click every block of the part you want, on one page. Then save, and run “areas” again: it is found on the other pages.";
+const changed=new Set();
+function touch(p,f){changed.add(p.id);f.classList.add("changed");S.disabled=false}
+for(const p of D.pages){
+  const on=p.set=new Set(p.on),f=document.createElement("figure"),c=document.createElement("figcaption"),d=document.createElement("div"),i=new Image(),s=document.createElementNS(N,"svg");
+  const l=document.createElement("span");l.textContent=p.label+(D.found?" · "+p.sure+"% sure":"");c.append(l);
+  if(D.found){const b=document.createElement("button");b.className="plain";b.textContent="This page is right";b.onclick=()=>touch(p,f);c.append(b)}
+  d.className="pic";i.src=p.id+".jpg";i.alt=p.label;s.setAttribute("viewBox",`0 0 ${p.w} ${p.h}`);
+  p.blocks.forEach((b,k)=>{const g=document.createElementNS(N,"g");g.setAttribute("tabindex",0);g.setAttribute("role","button");g.setAttribute("aria-label","block "+(k+1));g.setAttribute("aria-pressed",on.has(k));
+    for(const [x0,y0,x1,y1] of b){const r=document.createElementNS(N,"rect");r.setAttribute("x",x0);r.setAttribute("y",y0);r.setAttribute("width",x1-x0);r.setAttribute("height",y1-y0);g.append(r)}
+    const t=()=>{on.has(k)?on.delete(k):on.add(k);g.setAttribute("aria-pressed",on.has(k));touch(p,f)};g.onclick=t;g.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();t()}};s.append(g)});
+  d.append(i,s);f.append(c,d);M.append(f)}
+S.onclick=()=>{const out={project:D.project,pages:{...D.edited}};
+  for(const p of D.pages)if(changed.has(p.id)){const r=[...p.set].flatMap(k=>p.blocks[k]).sort((a,b)=>a[1]-b[1]).map(b=>({box:b}));out.pages[p.id]={edited:true,none_here:!r.length,regions:r}}
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(out,null,1)],{type:"application/json"}));a.download="regions_edited.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+</script></html>
