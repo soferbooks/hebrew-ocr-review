@@ -18,6 +18,7 @@ This file uses only the standard library at the top, so any of the engines' Pyth
 import json
 import os
 import sys
+import tempfile
 
 # The version of how each engine family reads a line here.  Raise it only when a change below would read the same
 # picture differently (another config, another preprocessing): the cache of readings is kept by it, so any other
@@ -60,17 +61,40 @@ def main():
         model, sharp = parts[1], 'sharp' in parts[2:]
         os.environ['TESSDATA_PREFIX'] = cfg['tessdata']
 
-        def go(x):
-            im = Image.open(x[1])
-            if sharp:
-                im = im.filter(ImageFilter.UnsharpMask(radius=2, percent=150, threshold=2))
-            d = pytesseract.image_to_data(im, lang=model, config='--oem 1 --psm 13', output_type=pytesseract.Output.DICT)
-            ws = [(t, max(0.0, float(c)) / 100, [l, tp, l + w, tp + h])
-                  for t, c, l, tp, w, h in zip(d['text'], d['conf'], d['left'], d['top'], d['width'], d['height'])
-                  if t.strip()]
-            return ws
-        with ThreadPoolExecutor(cfg.get('threads', os.cpu_count() or 4)) as ex:
-            wres = list(ex.map(go, todo))
+        def words(d, page=None):
+            return [(t, max(0.0, float(c)) / 100, [l, tp, l + w, tp + h])
+                    for t, c, l, tp, w, h, n in zip(d['text'], d['conf'], d['left'], d['top'], d['width'], d['height'],
+                                                    d['page_num'])
+                    if t.strip() and page in (None, n)]
+
+        def read(im):
+            return pytesseract.image_to_data(im, lang=model, config='--oem 1 --psm 13',
+                                             output_type=pytesseract.Output.DICT)
+
+        def go(part):
+            """Several lines in one start of Tesseract (loading its model takes longer than reading a line)."""
+            with tempfile.TemporaryDirectory() as tmp:
+                names = []
+                for k, (_, p) in enumerate(part):
+                    if sharp:
+                        im = Image.open(p).filter(ImageFilter.UnsharpMask(radius=2, percent=150, threshold=2))
+                        p = os.path.join(tmp, f'{k}.png')
+                        im.save(p)
+                    names.append(os.path.abspath(p))
+                lst = os.path.join(tmp, 'lines.txt')
+                with open(lst, 'w', encoding='utf8') as fh:
+                    fh.write('\n'.join(names) + '\n')
+                try:
+                    d = read(lst)
+                except pytesseract.TesseractError:
+                    d = None
+                if d and sum(v == 1 for v in d['level']) == len(part):
+                    return [words(d, k + 1) for k in range(len(part))]
+                return [words(read(Image.open(p))) for p in names]      # (a picture it can't open: one by one, to say which)
+        threads = cfg.get('threads', os.cpu_count() or 4)
+        each = max(1, min(50, -(-len(todo) // threads)))
+        with ThreadPoolExecutor(threads) as ex:
+            wres = [ws for part in ex.map(go, [todo[k:k + each] for k in range(0, len(todo), each)]) for ws in part]
         res = [' '.join(w[0] for w in ws) for ws in wres]
     elif eng.split(':')[0] == 'kraken':
         import torch
