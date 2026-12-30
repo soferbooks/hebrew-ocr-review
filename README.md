@@ -239,6 +239,18 @@ was taught, whose words we knew, the best reader was the first or second it name
 letters in 100, the truly best reader 0.5, and the model they were all taught from 3.4. It chooses for a whole printing,
 not line by line, and it can only choose among the readers you give it. Without a guess, start with `old-prints`.
 
+## Teaching it a print (`training/`)
+
+Three programs of their own, run by hand; each says at its top how to use it. They need `torch`.
+
+- **`train_reader.py`** teaches a Kraken reader your print from pictures of lines and what they say. Lines are kept aside
+  and never taught, and the reader is saved only when it reads those better than before.
+- **`boxes_net.py`** learns from pages whose boxes a person checked which part of a page is the commentary, and marks the
+  other pages. Look at its marks before using them: it can leave rows out where several works run on side by side.
+- **`letters_net.py`** tells Rashi letters from square ones in the picture of a line, with a small model already taught on
+  the Vilna Shas (`letters_net.pt`). It finds lines of another commentary that got into a text. It does not choose
+  a reader for each line by itself.
+
 ## Licence
 
 GPL-3.0-or-later (`LICENSE`). The engines and models keep their own licences (above).
