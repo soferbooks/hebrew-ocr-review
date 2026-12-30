@@ -13,7 +13,7 @@ Each printing:
                {"mode": "match", "reference": <printing key>, "known_texts": <folder of .txt>, "tsv_model": ...}
                (line pieces that match the reference printing's text), {"mode": "file", "file": ...} (boxes found by another
                program, in reading order), {"mode": "parts"} (shown by you on one page,
-               found on the others: parts.py), or {"mode": "manual"} (drawn in the editor)
+               found on the others: parts.py; "known_texts" and "reader": by the words too, whose.py), or {"mode": "manual"} (drawn in the editor)
   role         "anchor": its order is the order of the text and the others are placed onto it (exactly one);
                "base": its words are the text, the others correct it (default: the anchor);
                "fill": where the base has nothing, its readings give the words (the anchor fills by default);

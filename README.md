@@ -244,6 +244,29 @@ was shown, and then the pages it asked about were put right:
 | Crowded ones: a Gemara's margins, the Rambam's or the Mishnah's page (7 volumes) | 1 | 15-86%, on average 54% | 8-35% |
 | The same | 6 | 25-93%, on average 70% | 8-36%, on average 20% |
 
+### Crowded pages: by the words too
+
+On a crowded page several texts are set in the same letters, and only their words tell them apart. If you have the
+other texts of the page (the Gemara, Rashi, Tosafos, the Rambam ...), put each as a `.txt` file in one folder:
+
+`"areas": {"mode": "parts", "known_texts": "texts", "reader": "kraken:old-prints"}`
+
+`reader` is one of the project's `engines` (`tess:heb` if left out). Some of the lines are read once, roughly. A block
+in a known text's words is ruled out, a block of two texts is parted where the words change, and your part gets straight
+outlines with steps where its column turns narrower or wider.
+
+The finished tool on 24-30 pages of each of the seven crowded volumes, begun from one page and put right twice where it
+asked:
+
+| The seven crowded volumes, on average | Pages shown | Found | Strange letters |
+|---|---|---|---|
+| By the looks | 6-7 | 84% | 15% |
+| By the words too | 5-7 | 92% | 8% |
+
+By volume, with the words, it found 60-100%, and 2-15% was strange. One page is not enough here, with the words or
+without: in some volumes it then found almost nothing. In two volumes the right answers were themselves made partly by
+program. A volume whose neighbours you do not have as text goes by the looks alone.
+
 So on crowded pages look at every page. It does best where the part has a little heading of its own on each page. Weak
 points: two texts side by side in the same letters can come out as one block, which only drawing the box in
 `editor.html` parts; and a volume put together from two different scans wants examples from each.

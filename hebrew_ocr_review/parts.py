@@ -8,6 +8,10 @@ only).  The little headings are learnt from the book itself (short lines that co
 every page by their picture; a block is cut at a heading, one that goes on from the block above keeps its heading, and
 what a heading stood over on the examples is told of its blocks elsewhere.  The pages told surest join as examples.
 
+With "known_texts" (a folder of .txt files: the other texts printed on such pages) the words count too (whose.py): a
+block in a known text's words is that text and not yours, and a block is parted where the words change.  Your part's
+boxes are then straight outlines with steps (outline.py).
+
 A page put right by hand is one example more, so: run "areas", look at the pages parts.html puts first (those it is
 least sure of), put them right, save, run "areas" again.
 """
@@ -20,7 +24,7 @@ from concurrent.futures import ProcessPoolExecutor
 import cv2
 import numpy as np
 
-from . import blocks as K
+from . import blocks as K, outline
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION = 2
@@ -427,6 +431,9 @@ class Book:
         self.hd = np.array([np.nan if b["hd"] is None else b["hd"] for b in bl])
         self.ch = np.array([-1 if b["ch"] is None else b["ch"] for b in bl])
         self.far = np.array([b["far"] for b in bl])
+        self.who = np.array([b.get("who", (-2, 0))[0] for b in bl])    # (whose.py: which known text, told by how many words)
+        self.words = np.array([b.get("who", (-2, 0))[1] for b in bl], float)
+        self.told = any("who" in b for b in bl)
 
     def against(self, i):
         v, a = self.v, {k: q[i] for k, q in self.v.items()}
@@ -452,9 +459,23 @@ class Book:
         return np.nan_to_num(x)
 
 
-def by_heading(book, s, on, chosen, shown):
+def others_words(book, on, chosen):
+    """Blocks in a known text's words are that text, and off the page (unless on the examples that text was the part)."""
+    k, off = book.v["k"], (book.who >= 0) & (book.words >= 14)
+    for g in set(book.who[off]):
+        i = on & (book.who == g) & (book.words >= 6)
+        if i.any() and k[i & chosen].sum() > .5 * k[i].sum():
+            off &= book.who != g
+    for c in set(book.ch[on & chosen]) - {-1}:                         # (a short note under the part's own heading may be all quotation)
+        i = on & (book.ch == c) & (book.far == 0) & (k >= 15)
+        if i.any() and (i & chosen).sum() > .8 * i.sum():
+            off &= ~((book.ch == c) & (book.far == 0) & (book.words < 60))
+    return off
+
+
+def by_heading(book, s, on, chosen, shown, off):
     """What each heading stood over on the example pages, told of its blocks on the others."""
-    pg, k = book.v["page"], book.v["k"]
+    pg, k = book.v["page"], np.where(off, 0, book.v["k"])
     s = s.copy()
     for c in set(book.ch[on]) - {-1}:
         seen = on & (book.ch == c) & (book.far == 0) & (k >= 15)
@@ -477,23 +498,27 @@ def pick(book, examples, chosen, alike=None, rounds=4):
     alike = alike or Alike()
     pg, k = book.v["page"].astype(int), book.v["k"]
     on = np.isin(pg, list(examples))
-    idx = {p: np.where(pg == p)[0] for p in sorted(set(pg))}
+    off = others_words(book, on, chosen)
+    idx = {p: np.where((pg == p) & ~off)[0] for p in sorted(set(pg))}
     first = {p: chosen[idx[p]] for p in examples if p in idx}
     lab, asked = dict(first), {}
-    good = set(book.ch[on & chosen]) - {-1}
-    bad = set(book.ch[on & ~chosen]) - {-1} - good
+    good = set(book.ch[on & chosen & ~off]) - {-1}
+    bad = set(book.ch[on & ~chosen & ~off]) - {-1} - good
+    of_none = on & ~off & (book.words >= 6)                            # (how much of what no known text claims is the part)
+    left = k[of_none & chosen].sum() / k[of_none].sum() if of_none.any() else .5
     sign = np.array([0 if c == -1 else 1 if c in good else -1 if c in bad else -.5 for c in book.ch])
     x = np.column_stack([book.alone()] + [sign] * 8)
+    least, void = (.02, .05) if book.told else (0, 0)                  # (a page where nothing else is left still says something)
     s = np.zeros(len(pg))
     for r in range(rounds):
         says, weight = [], []
         for p, l in lab.items():
             if p not in asked:
-                asked[p] = np.stack([alike.chance(book.against(j)) for j in idx[p]], 1)
+                asked[p] = np.stack([alike.chance(book.against(j)) for j in idx[p]], 1) if len(idx[p]) else np.zeros((len(pg), 0))
             c, none = asked[p], np.zeros(len(pg))
             a = c[:, l].max(1) if l.any() else none
-            b = c[:, ~l].max(1) if (~l).any() else none
-            says.append(a / (a + b + .04))
+            b = c[:, ~l].max(1) if (~l).any() else none + void
+            says.append((a + least) / (a + b + .04))
             weight.append(3. if p in first else 1.)
         s = np.average(says, axis=0, weights=weight)
         i = np.concatenate([idx[p] for p in lab])
@@ -503,11 +528,14 @@ def pick(book, examples, chosen, alike=None, rounds=4):
             t = ExtraTreesClassifier(100, min_samples_leaf=2, class_weight="balanced", random_state=0)
             t.fit(x[i], y, sample_weight=w * np.minimum(np.sqrt(k[i]), 12))
             s = (s + t.predict_proba(x)[:, 1]) / 2
-        s = by_heading(book, s, on, chosen, len(first))
+        s = by_heading(book, s, on, chosen, len(first), off)
+        if book.told and left > .5:
+            s = s + .5 * np.minimum(1, book.words / 20) * (book.who == -1) * min(1, (len(first) + 1) / 3) * np.maximum(0, left - s)
+        s[off] = .02
         s[on] = chosen[on]
         if r == rounds - 1:
             break
-        q = {p: float(np.average(np.abs(s[idx[p]] - .5), weights=k[idx[p]])) for p in idx if p not in first}
+        q = {p: float(np.average(np.abs(s[idx[p]] - .5), weights=k[idx[p]])) for p in idx if p not in first and len(idx[p])}
         best = sorted(q, key=q.get, reverse=True)[:5 * (r + 1)]
         lab = {**first, **{p: s[idx[p]] > .5 for p in best}}
     return s
@@ -537,6 +565,39 @@ def boxes_of(p, block):
     m = .15 * np.median([p["lines"][i]["box"][3] - p["lines"][i]["box"][1] for i in mine])
     return [[round(v / p["f"]) for v in (max(0, b[0] - m), max(0, b[1] - m), min(p["W"], b[2] + m), min(p["H"], b[3] + m))]
             for b in out]
+
+
+def outlines(p, blocks):
+    """The part's outlines on a page, all its blocks together: straight sides with steps (a region with a "poly" where there
+    are steps).  Never through a word of the part, and round no line of another text."""
+    pieces = [q for b in blocks for q in p["blocks"][b]]
+    mine, column = [i for q in pieces for i in q], [n for n, q in enumerate(pieces) for _ in q]
+    if not mine:
+        return []
+    other = np.array([l["box"] for i, l in enumerate(p["lines"]) if i not in set(mine) and l["k"] >= 2], float).reshape(-1, 4)
+    cx, cy = (other[:, 0] + other[:, 2]) / 2, (other[:, 1] + other[:, 3]) / 2
+    m = .15 * np.median([p["lines"][i]["box"][3] - p["lines"][i]["box"][1] for i in mine])
+    px = lambda b: [round(v / p["f"]) for v in b]                      # noqa: E731
+    out = []
+    for g in outline.shapes([p["lines"][i]["box"] for i in mine], column):
+        rows, lines = g["rows"], np.array([p["lines"][mine[i]]["box"] for i in g["lines"]], float)
+        if any(((cx > r[0]) & (cx < r[2]) & (cy > r[1]) & (cy < r[3])).any() for r in rows):
+            rows = None                                                # (another's line inside: the blocks' own boxes)
+        elif any(max(r[0] - l[0], l[2] - r[2]) > .3 * (l[3] - l[1]) for l in lines for r in rows
+                 if r[1] <= (l[1] + l[3]) / 2 <= r[3]):
+            for r in rows:                                             # (a word sticks out: the side moves out to it)
+                z = lines[((lines[:, 1] + lines[:, 3]) / 2 >= r[1]) & ((lines[:, 1] + lines[:, 3]) / 2 <= r[3])]
+                if len(z):
+                    r[0], r[2] = min(r[0], z[:, 0].min()), max(r[2], z[:, 2].max())
+            if any(((cx > r[0]) & (cx < r[2]) & (cy > r[1]) & (cy < r[3])).any() for r in rows):
+                rows = None
+        if rows is None:
+            return None
+        rows = [[max(0, r[0] - m), r[1] - (m if k == 0 else 0), min(p["W"], r[2] + m), r[3] + (m if k == len(rows) - 1 else 0)]
+                for k, r in enumerate(rows)]
+        box = [min(r[0] for r in rows), max(0, rows[0][1]), max(r[2] for r in rows), min(p["H"], rows[-1][3])]
+        out.append({"box": px(box), **({"poly": [px(q) for q in outline.poly(rows)]} if len(rows) > 1 else {})})
+    return out
 
 
 def in_boxes(p, block, boxes):
@@ -572,12 +633,18 @@ def surely(q):
 
 def find(pr, p, pages, edited, log=print):
     """Areas mode "parts" for one printing.  -> {page id: [region]}"""
+    from . import whose
     ids = [g["id"] for g in pages]
     desc = described(pr, pages, log)
     find_headings(pr, ids, desc, log)
     for i in ids:
         cut_at_headings(desc[i])
+    if p and p["areas"].get("known_texts"):
+        whose.tell(pr, p["areas"], pages, desc, log)
     bl = gather(ids, desc)
+    for b in bl:
+        if "who" in desc[ids[b["page"]]]:
+            b["who"] = desc[ids[b["page"]]]["who"][b["b"]]
     headings(ids, desc, bl)
     ex, chosen = [], np.zeros(len(bl), bool)
     for n, pid in enumerate(ids):
@@ -613,8 +680,14 @@ def find(pr, p, pages, edited, log=print):
     write_page(pr, pages, desc, got, (ask + [i for i in rest if i not in ask])[:12], sure, edited)
     log(f"  the part found on {sum(bool(v) for v in got.values())} of {len(ids)} pages, from {len(ex)} example page(s); "
         f"{len(ask)} pages to look at: work/parts/parts.html")
-    return {pid: [{"box": b, "note": "the part you showed" + ("" if sure[pid] >= UNSURE else ": not sure, look")}
-                  for b in in_order([b for q in v for b in boxes_of(desc[pid], q)])] for pid, v in got.items()}
+    out = {}
+    for pid, v in got.items():
+        rs = (outlines(desc[pid], v) if "who" in desc[pid] else None) or \
+            [{"box": b} for q in v for b in boxes_of(desc[pid], q)]
+        note = "the part you showed" + ("" if sure[pid] >= UNSURE else ": not sure, look")
+        by_box = {tuple(r["box"]): r for r in rs}
+        out[pid] = [{**by_box[tuple(b)], "note": note} for b in in_order([r["box"] for r in rs])]
+    return out
 
 
 def write_page(pr, pages, desc, got, show, sure, edited):
