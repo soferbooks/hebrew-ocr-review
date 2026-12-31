@@ -21,7 +21,7 @@ def analyse(g):
     r.comp=np.array([(x+w//2,y+h//2,h,a) for x,y,w,h,a in st[1:][keep[1:]] if .45*xh<h<2.6*xh and w>.3*h],float).reshape(-1,4); r.dt=cv2.distanceTransform(let,cv2.DIST_L2,3)
     r.loc=loc=local(st,keep,xh,H,W)                            # the size of the letters round each place (a quarter of the scale)
     near=cv2.dilate(let,np.ones((int(1.5*xh),1),np.uint8)); q=int(14*xh)       # white counts only beside lines: ink left and right of it on its row (page margins do not)
-    c=np.cumsum(np.pad(near.astype(np.int32),((0,0),(q,q+1))),1); left=c[:,q-1:q-1+W]-c[:,:W]; right=c[:,2*q:2*q+W]-c[:,q:q+W]; white=((let==0)&(left>0)&(right>0)).astype(np.uint8)
+    c=np.cumsum(np.pad(near.astype(np.int32),((0,0),(q,q+1))),1,dtype=np.int32); left=c[:,q-1:q-1+W]-c[:,:W]; right=c[:,2*q:2*q+W]-c[:,q:q+W]; white=((let==0)&(left>0)&(right>0)).astype(np.uint8)
     r.br=np.zeros_like(let)
     for ww,rows in BREAKS:                                     # each width with the lines it must stay beside (a line: about two letters high)
         a=cv2.erode(white,np.ones((1,max(3,int(.8*ww*xh))),np.uint8),borderType=cv2.BORDER_CONSTANT,borderValue=0); a=cv2.morphologyEx(a,cv2.MORPH_OPEN,np.ones((int(rows*1.5*xh),1),np.uint8))
