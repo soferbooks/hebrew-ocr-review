@@ -23,6 +23,7 @@ import tempfile
 # The version of how each engine family reads a line here.  Raise it only when a change below would read the same
 # picture differently (another config, another preprocessing): the cache of readings is kept by it, so any other
 # change to the program keeps every reading.
+SLIVER = 6             # (dots: a line picture lower or narrower than this has nothing to read)
 READS = {'tess': 1, 'kraken': 1, 'paddle': 1}
 
 
@@ -52,6 +53,14 @@ def main():
         print(eng, 'nothing new')
         return
     from PIL import Image, ImageFilter
+    # a sliver of a few dots holds no letter; made tall enough to read, it would be wider than any memory holds
+    slivers = [i for i, p in todo if min(Image.open(p).size) < SLIVER]
+    if slivers:
+        for i in slivers:
+            done[i] = ''
+            if has_conf:
+                confs[i] = []
+        todo = [(i, p) for i, p in todo if i not in set(slivers)]
     if eng.startswith('tess:'):
         os.environ['OMP_THREAD_LIMIT'] = '1'
         import pytesseract
