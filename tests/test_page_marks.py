@@ -73,3 +73,11 @@ def test_the_word_after_a_letter():
     ws = [x for n in range(1, 16) for x in page(f"V_{n}", "(א)", "(ב)", op="גמ'")]
     ws[1]["word"] = "גט'"
     assert M.opening_words(ws, lambda *a: None) == [(1, "גט'", "גמ'")]
+
+
+def test_a_letter_is_written_with_the_books_own_bracket():
+    """A book that prints its letters "א]": the letter put right is "ב]", not "(ב)"."""
+    ws = [x for n in range(1, 9) for x in page(f"V_{n}", *(w(f"V_{n}", f"({c})", [f"{c}]"] * 3) for c in "אבג"))]
+    ws += page("V_20", w("V_20", "(א)", ["א]"] * 3), w("V_20", "ה]", ["ה]", "ב]", ""]), w("V_20", "(ג)", ["ג]"] * 3))
+    M.settle(ws, lambda *a: None)
+    assert words(ws, "V_20")[3] == "ב]"

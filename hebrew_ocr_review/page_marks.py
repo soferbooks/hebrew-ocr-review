@@ -16,6 +16,7 @@ HOW = "settled by the order of the page's letters"
 HOW_WORD = "settled by the words such a note opens with"
 _CORE = re.compile(r"^[(\[{]?['’]?([א-ת]{1,2}|1)['’]?[)\]}('’]*[.:,]?$")
 _WHOLE = re.compile(r"^([(\[])([א-ת]{1,2})([)\]])[.:,]?$")
+_FORM = re.compile(r"^([(\[]?)[א-ת]{1,2}([)\]])[.:,]?$")
 _BR = re.compile(r"[()\[\]{}]")
 _GLUED = re.compile(r"^[(\[]([א-ת]{1,2}|1)[)\](]+['’]?([א-ת\[(].+)$")       # a note letter and the word after it as one: "(ב)ד"ה"
 
@@ -50,6 +51,18 @@ def _place(word: str, mark: str):
     if V.key(word)[:4] in ("הגהו", "הנהו") or V.key(word) in ("הבח", "הבת", "הבה"):       # (the block's heading, on the first note's line)
         return f"{word} {mark}"
     return f"{word} {mark}" if word.endswith(":") else f"{mark} {word}"
+
+
+def _bracket(words_out) -> str:
+    """How this book prints its note letters, as most readings of them have it: "(%s)", "[%s]", "%s]" or "%s)"."""
+    n = Counter()
+    for r in words_out:
+        for x in (r.get("readings") or {}).values():
+            m = _FORM.match((x[0] or "").strip())
+            if m:
+                n[m.group(1) + "%s" + m.group(2)] += 1
+    n = Counter({k: c for k, c in n.items() if k in ("(%s)", "[%s]", "%s]", "%s)")})
+    return n.most_common(1)[0][0] if n else "(%s)"
 
 
 def _own(r) -> list:
@@ -153,7 +166,7 @@ def settle(words_out, log=print, force=None) -> dict:
     done = {"changed": [], "asked": [], "missing": [], "order": []}
     if not (counts_by_page(words_out) if force is None else force):
         return done
-    opens = _openers(words_out)
+    opens, form = _openers(words_out), _bracket(words_out)
     for page, ix in _pages(words_out).items():
         items = [(i, c) for i in ix if words_out[i].get("how") != "settled by hand" and not _in_reference(words_out, i) and (c := _cands(words_out[i]))]
         ch = _chain(items)
@@ -166,7 +179,7 @@ def settle(words_out, log=print, force=None) -> dict:
             m = _WHOLE.match(r["word"] or "")
             if m and number(m.group(2)) == v:
                 continue
-            want = _place(r["word"], f"({_of(v)})")
+            want = _place(r["word"], form % _of(v))
             unclear, want = want is None, want or r["word"]
             sides = (v == 1 or v - 1 in have) + (v + 1 in have)
             last = v == max(have)
@@ -185,7 +198,7 @@ def settle(words_out, log=print, force=None) -> dict:
                 unclear = True
             sure = not unclear and (sides == 2 or (last and (v == 1 or v - 1 in have) and price <= 0.4))
             old = r["word"]
-            r["options"] = {want if want != old else f"({_of(v)})": 0.5, old: 0.5} if unclear else {want: 0.9, **({old: 0.1} if old and old != want else {})}
+            r["options"] = {want if want != old else form % _of(v): 0.5, old: 0.5} if unclear else {want: 0.9, **({old: 0.1} if old and old != want else {})}
             if sure:
                 r.update(word=want, conf=0.95, doubt=False, how=HOW)
                 done["changed"].append((page, old, want, i))
