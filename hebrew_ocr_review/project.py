@@ -6,6 +6,7 @@ Each printing:
   label        shown to people ("The 1883 edition")
   pdf / pages  a PDF and the pages to read (1-based; [first, last] or a list), rendered at "dpi" (default 400)
   images       or a folder of page pictures (jpg/png/tif), deskewed unless "deskew": false
+  straighten   false: leaning or curved pages are left as they are (default: made straight, straight.py)
   id_prefix    page ids are <prefix><page number> (PDF) or <prefix><file name up to its first "-"> (pictures)
   text_layer   true: the PDF's own text layer is one more reader (and is used to find headings)
   engines      the OCR engines for this printing's script, e.g. ["tess:heb4", "kraken"] (see "engines" below)

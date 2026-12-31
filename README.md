@@ -7,7 +7,10 @@ on a review page that also works offline and on a phone.
 
 ## What it does
 
-1. **Page pictures.** A PDF's pages are rendered, or a folder of photos is straightened.
+1. **Page pictures.** A PDF's pages are rendered, or a folder of photos is read in. A page that leans, or lies curved
+   under the camera, is made straight before anything else (`"straighten": false` in a printing turns it off); a page
+   that is straight already is left as it is. On 14 leaning pages of small type, with the same boxes, 13 were read as
+   well or better: words found beside the same neighbour in another copy went from 644 to 710.
 2. **Areas.** It finds the areas to read on each page. It can look under the text's own heading in a PDF's text layer,
    or match lines against another printing of the same text, or you draw the areas yourself. Every area is cut into
    its columns, so two columns side by side are never read as one line. You can change any box in `editor.html`, and

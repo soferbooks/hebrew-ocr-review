@@ -1,7 +1,9 @@
 """The page pictures of every printing (work/pages/<page id>.png, grey), and a PDF's own text layer.
 
 A PDF's pages are rendered at the printing's dpi; a folder of pictures is straightened (deskew: the small angle that
-makes the rows of ink sharpest).  The text layer (an OCR that came with a scan) is read line by line with each
+makes the rows of ink sharpest).  Both are then made straight where the paper lies curved or the page leans
+(straight.py; "straighten": false in the printing leaves them; a PDF read with its own text layer is always left, its
+boxes are the PDF's); how far is kept in <page id>.lean.json.  A page picture there already is never touched.  The text layer (an OCR that came with a scan) is read line by line with each
 word's box, in page pixels; a space the old OCR put inside a word ("צ ריך") is dropped (see ``_words``).
 """
 import glob
@@ -43,6 +45,18 @@ def deskew(im):
     return im.rotate(ang, resample=Image.BICUBIC, fillcolor=255, expand=False), ang
 
 
+def _straight(im, p, base):
+    """The page made straight if it leans (see straight.py), and its lean kept beside it."""
+    if not p.get("straighten", True) or p.get("text_layer") or p.get("areas", {}).get("mode") == "heading":
+        return im
+    from .straight import straighten
+    a, lean = straighten(np.asarray(im))
+    if lean is None:
+        return im
+    json.dump({"lean": lean}, open(base + ".lean.json", "w"))
+    return Image.fromarray(a)
+
+
 def make_pages(pr, log=print):
     """-> [{id, printing, label, src, png, pdf_page?}] for every printing, pictures made where missing."""
     out_dir = os.path.join(pr.work, "pages")
@@ -59,7 +73,8 @@ def make_pages(pr, log=print):
                 png = os.path.join(out_dir, pid + ".png")
                 if not os.path.exists(png):
                     pdf = pdf or pdfium.PdfDocument(pr.path(p["pdf"]))
-                    pdf[n - 1].render(scale=dpi / 72).to_pil().convert("L").save(png)
+                    im = pdf[n - 1].render(scale=dpi / 72).to_pil().convert("L")
+                    _straight(im, p, png[:-4]).save(png)
                 pages.append({"id": pid, "printing": p["key"], "label": f"{p.get('label', p['key'])} page {n}",
                               "src": f"PDF page {n}", "png": png, "pdf_page": n})
         else:
@@ -74,7 +89,7 @@ def make_pages(pr, log=print):
                     ang = 0.0
                     if p.get("deskew", True):
                         im, ang = deskew(im)
-                    im.save(png)
+                    _straight(im, p, png[:-4]).save(png)
                     json.dump({"skew": ang}, open(meta, "w"))
                 pages.append({"id": pid, "printing": p["key"], "label": f"{p.get('label', p['key'])}: {stem.split('-')[0]}",
                               "src": os.path.basename(f), "png": png})
