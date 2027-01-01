@@ -109,6 +109,19 @@ on a review page that also works offline and on a phone.
    `REVIEW_API` beside `answers` and `regions` - and listed in `page_comments.txt`). Your answers come back with `apply` and are used on the next run, and each
    answered line is saved as a training pair (`learning/line_pairs`: a line picture and its text).
 
+## Checks on the finished text (`recheck.py`)
+
+The number of doubtful words does not show what is **missing**. These checks need no other copy of the work:
+
+- **Every row is read a second time** by another reader, and the two are compared both ways. A word only the second
+  reading has was lost; a run of words only ours has is a slip, or two rows mixed.
+- **Rows too tall or too wide** for their words: the box holds two rows, or runs into the next column.
+- **Comment letters that do not run on** (א] ב] ג]): a misread letter between two right ones is mended, and a jump
+  points to a lost comment.
+- **Catchwords and running heads** left in the text, and rules or ornaments read as letters.
+
+They only list places; nothing is changed.
+
 ## Extra checks on the words in doubt (`decide.py`)
 
 - **Mixed choices**: the readings are aligned character by character, and the choices also offer the words made of
@@ -218,6 +231,7 @@ python -m hebrew_ocr_review text   project.json   # -> text.txt, doubts.tsv, dou
 python -m hebrew_ocr_review review project.json   # -> review/review.html
 python -m hebrew_ocr_review apply  project.json [answers.json]   # then "text" again
 python -m hebrew_ocr_review notes  project.json   # after changing the notes file: text.txt and words.json again
+python -m hebrew_ocr_review recheck project.json [second_reading.json]   # what is missing, doubled or out of place
 ```
 
 On a website, the same review page can send its answers to an address instead of downloading them
